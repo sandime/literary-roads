@@ -2,98 +2,98 @@
   "fiction": [
     {
       "rank": 1,
+      "title": "DUNGEON CRAWLER CARL",
+      "author": "Matt Dinniman",
+      "weeksOnList": 25,
+      "isbn13": "9798217192199",
+      "description": "A Coast Guard vet named Carl and his ex-girlfriend’s cat, Princess Donut, are trapped in a fantasy dungeon.",
+      "coverUrl": "https://static01.nyt.com/bestsellers/images/9798217192199.jpg"
+    },
+    {
+      "rank": 2,
+      "title": "BIRTH OF THE WITCH",
+      "author": "Nora Roberts",
+      "weeksOnList": 1,
+      "isbn13": "9781250431363",
+      "description": "Thirteen-year-old Neve McShane learns of her magical heritage and is tasked with stopping a growing darkness.",
+      "coverUrl": "https://static01.nyt.com/bestsellers/images/9781250431363.jpg"
+    },
+    {
+      "rank": 3,
+      "title": "PECULIAR STARS",
+      "author": "Rebecca Yarros",
+      "weeksOnList": 1,
+      "isbn13": "9781662545634",
+      "description": "After a tragedy during a storm, Callista is stranded on an island, where she develops a relationship with her fiancé’s cousin.",
+      "coverUrl": "https://static01.nyt.com/bestsellers/images/9781662545634.jpg"
+    },
+    {
+      "rank": 4,
       "title": "A COURT OF SPLINTERED HARMONY",
       "author": "Sarah J. Maas",
-      "weeksOnList": 3,
+      "weeksOnList": 4,
       "isbn13": "9781639739134",
       "description": "The sixth book in the \"Court of Thorns and Roses\" series. Former alliances must be restored to fight the threat of Koschei the Deathless.",
       "coverUrl": "https://static01.nyt.com/bestsellers/images/9781639739134.jpg"
     },
     {
-      "rank": 2,
-      "title": "SPLIT SECOND",
-      "author": "Janet Evanovich",
-      "weeksOnList": 1,
-      "isbn13": "9781668069707",
-      "description": "The 32nd book in the Stephanie Plum series. Newly married, Stephanie needs to find a bond jumper and an invisible stalker.",
-      "coverUrl": "https://static01.nyt.com/bestsellers/images/9781668069707.jpg"
-    },
-    {
-      "rank": 3,
-      "title": "ALL IN",
-      "author": "David Baldacci",
-      "weeksOnList": 1,
-      "isbn13": "9781538758069",
-      "description": "The fourth book in the 6:20 Man series. Travis Devine’s investigation uncovers a cabal intent on changing the global balance of power.",
-      "coverUrl": "https://static01.nyt.com/bestsellers/images/9781538758069.jpg"
-    },
-    {
-      "rank": 4,
-      "title": "THE CALAMITY CLUB",
-      "author": "Kathryn Stockett",
-      "weeksOnList": 28,
-      "isbn13": "9781954118812",
-      "description": "As things get tougher during the Depression, several women look for ways to improve their circumstances.",
-      "coverUrl": "https://static01.nyt.com/bestsellers/images/9781954118812.jpg"
-    },
-    {
       "rank": 5,
-      "title": "THRESHING DAY",
-      "author": "Rebecca Yarros",
-      "weeksOnList": 7,
-      "isbn13": "9781682818091",
-      "description": "Thirteen short stories, set in the Empyrean world, in which cadets compete to earn the bond of a dragon.",
-      "coverUrl": "https://static01.nyt.com/bestsellers/images/9781682818091.jpg"
+      "title": "THE WRATH GODS REAP",
+      "author": "Abigail Owen",
+      "weeksOnList": 1,
+      "isbn13": "9781682816745",
+      "description": "The third book in the Crucible series. Shifts in power happen at the same time that a hidden enemy poses a threat.",
+      "coverUrl": "https://static01.nyt.com/bestsellers/images/9781682816745.jpg"
     }
   ],
   "nonfiction": [
     {
       "rank": 1,
+      "title": "PROMISE ME, AMERICA",
+      "author": "Joe Biden",
+      "weeksOnList": 1,
+      "isbn13": "9780316598484",
+      "description": "In his presidential memoir, Biden evaluates how he dealt with difficulties he encountered while serving in the White House.",
+      "coverUrl": "https://static01.nyt.com/bestsellers/images/9780316598484.jpg"
+    },
+    {
+      "rank": 2,
       "title": "DEPARTMENT OF FATE",
       "author": "Rachel Maddow",
-      "weeksOnList": 1,
+      "weeksOnList": 2,
       "isbn13": "9780593444542",
       "description": "The MS Now host details the complicated history of the United States Department of Justice over nearly 150 years.",
       "coverUrl": "https://static01.nyt.com/bestsellers/images/9780593444542.jpg"
     },
     {
-      "rank": 2,
-      "title": "DADDY ISSUES",
-      "author": "Sofia Franklyn",
-      "weeksOnList": 1,
-      "isbn13": "9781668239568",
-      "description": "A co-creator of the podcast “Call Her Daddy” gives her account of the unraveling of a key relationship in her life and career.",
-      "coverUrl": "https://static01.nyt.com/bestsellers/images/9781668239568.jpg"
-    },
-    {
       "rank": 3,
       "title": "CRYING ON THE KITCHEN FLOOR",
       "author": "Trisha Paytas",
-      "weeksOnList": 1,
+      "weeksOnList": 2,
       "isbn13": "9781538781173",
       "description": "The actress and social media influencer reveals how she navigated the highs and lows of her pursuit of fame.",
       "coverUrl": "https://static01.nyt.com/bestsellers/images/9781538781173.jpg"
     },
     {
       "rank": 4,
-      "title": "GRACEFUL WARRIOR",
-      "author": "Gary Sinise with Marcus Brotherton",
-      "weeksOnList": 1,
-      "isbn13": "9781400208159",
-      "description": "The Academy Award-nominated actor reflects on his son Mac’s battle with bone cancer.",
-      "coverUrl": "https://static01.nyt.com/bestsellers/images/9781400208159.jpg"
-    },
-    {
-      "rank": 5,
       "title": "THE BOOK OF VALOR",
       "author": "Martha MacCallum",
-      "weeksOnList": 1,
+      "weeksOnList": 2,
       "isbn13": "9780063574199",
       "description": "The Fox News anchor and author of “Unknown Valor” portrays a selection of arduous moments in American history.",
       "coverUrl": "https://static01.nyt.com/bestsellers/images/9780063574199.jpg"
+    },
+    {
+      "rank": 5,
+      "title": "THE STEPS",
+      "author": "Sylvester Stallone",
+      "weeksOnList": 8,
+      "isbn13": "9780063443914",
+      "description": "The Hollywood icon describes the challenges he encountered during his childhood and the start of his career.",
+      "coverUrl": "https://static01.nyt.com/bestsellers/images/9780063443914.jpg"
     }
   ],
-  "issueDate": "Sunday, November 22, 2026",
-  "issueNumber": 99,
-  "updatedAt": "2026-11-22T17:28:45.934Z"
+  "issueDate": "Sunday, November 29, 2026",
+  "issueNumber": 100,
+  "updatedAt": "2026-11-29T18:23:00.799Z"
 }
