@@ -116,8 +116,8 @@ function CoverImg({ book }) {
 
 // ── Book row ──────────────────────────────────────────────────────────────────
 function BookRow({ book, onAddToReadNext }) {
-  const [added, setAdded] = useState(false);
-  const [hov,   setHov]   = useState(false);
+  const [status, setStatus] = useState(null); // null | 'added' | 'onReadNext' | 'onSetAside' | 'moved'
+  const [hov,    setHov]    = useState(false);
   const authors = Array.isArray(book.authors) ? book.authors.join(', ') : (book.authors || '');
 
   return (
@@ -139,25 +139,37 @@ function BookRow({ book, onAddToReadNext }) {
               {book.pageCount} pages
             </span>
           )}
-          {onAddToReadNext && (
-            <button
-              onClick={() => { onAddToReadNext(book); setAdded(true); }}
-              disabled={added}
-              onMouseEnter={() => !added && setHov(true)}
-              onMouseLeave={() => setHov(false)}
-              style={{
-                fontFamily: 'Bungee, sans-serif', fontSize: 9, letterSpacing: '0.07em',
-                background: added ? `${L.purple}18` : hov ? L.purple : 'transparent',
-                color:      added ? L.purple        : hov ? L.white  : L.purple,
-                border: `1.5px solid ${L.purple}`,
-                borderRadius: 20, padding: '4px 10px',
-                cursor: added ? 'default' : 'pointer',
-                transition: 'all 0.15s',
-              }}
-            >
-              {added ? '✓ ADDED' : '+ READ NEXT'}
-            </button>
-          )}
+          {onAddToReadNext && (() => {
+            const done = status === 'onReadNext' || status === 'added' || status === 'moved';
+            return (
+              <button
+                onClick={async () => {
+                  if (done) return;
+                  const r = await onAddToReadNext(book, status === 'onSetAside' ? { forceMove: true } : {});
+                  setStatus(r);
+                }}
+                disabled={done}
+                onMouseEnter={() => !status && setHov(true)}
+                onMouseLeave={() => setHov(false)}
+                style={{
+                  fontFamily: 'Bungee, sans-serif', fontSize: 9, letterSpacing: '0.07em',
+                  background: done || status === 'onSetAside' ? `${L.purple}18` : hov ? L.purple : 'transparent',
+                  color:      L.purple,
+                  border: `1.5px solid ${L.purple}`,
+                  borderRadius: 20, padding: '4px 10px',
+                  cursor: done ? 'default' : 'pointer',
+                  transition: 'all 0.15s',
+                }}
+              >
+                {!status               ? '+ READ NEXT'
+                 : status === 'added'      ? '✓ ADDED'
+                 : status === 'moved'      ? '✓ MOVED'
+                 : status === 'onReadNext' ? '✓ On Read Next'
+                 : status === 'onSetAside' ? '↩ Move to Read Next'
+                 :                          '✓ ADDED'}
+              </button>
+            );
+          })()}
         </div>
       </div>
     </div>

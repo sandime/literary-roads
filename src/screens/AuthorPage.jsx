@@ -1,11 +1,11 @@
 import { useState, useEffect } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
-import { collection, getDocs, doc, setDoc, serverTimestamp } from 'firebase/firestore';
+import { collection, getDocs, doc, setDoc, deleteDoc, serverTimestamp } from 'firebase/firestore';
 import { db } from '../config/firebase';
 import { useAuth } from '../contexts/AuthContext';
 import { AUTHOR_TIDBITS, STATE_CENTERS } from '../data/authorTidbits';
 import { addDiscoveredAuthor, useDiscoveredAuthors } from '../utils/discoveredAuthors';
-import { getOrCreateBook } from '../utils/booksCatalog';
+import { getOrCreateBook, checkBookOnShelves, titleAuthorSlug, removeFromSetAside } from '../utils/booksCatalog';
 
 // ── Palette ───────────────────────────────────────────────────────────────────
 const C = {
@@ -47,7 +47,7 @@ function SkeletonCard() {
 }
 
 // ── BookCard ──────────────────────────────────────────────────────────────────
-function BookCard({ title, coverUrl, added, user, onAddReadNext }) {
+function BookCard({ title, coverUrl, status, user, onAddReadNext }) {
   const [imgFailed, setImgFailed] = useState(false);
   const showPlaceholder = !coverUrl || imgFailed;
   return (
@@ -64,15 +64,32 @@ function BookCard({ title, coverUrl, added, user, onAddReadNext }) {
       <p style={{ fontFamily: 'Georgia, serif', fontSize: 11, color: '#2C1810', textAlign: 'center', margin: 0, lineHeight: 1.35, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', width: '100%' }}>
         {title}
       </p>
-      {user && (
-        <button
-          onClick={onAddReadNext}
-          disabled={added}
-          style={{ width: '100%', minHeight: 44, marginTop: 'auto', fontFamily: 'Special Elite, serif', fontSize: 10, color: added ? '#9B7B6B' : '#fff', background: added ? 'transparent' : '#FF4E00', border: added ? '1px solid rgba(155,123,107,0.4)' : 'none', borderRadius: 20, padding: '6px 4px', cursor: added ? 'default' : 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-        >
-          {added ? '✓ In List' : '+ Read Next'}
-        </button>
-      )}
+      {user && (() => {
+        const done = status === 'onReadNext' || status === 'added' || status === 'moved';
+        return (
+          <button
+            onClick={onAddReadNext}
+            disabled={done}
+            style={{
+              width: '100%', minHeight: 44, marginTop: 'auto',
+              fontFamily: 'Special Elite, serif', fontSize: 10,
+              color: !status || status === 'onSetAside' ? '#fff' : '#9B7B6B',
+              background: status === 'onSetAside' ? '#38C5C5' : done ? 'transparent' : '#FF4E00',
+              border: done ? '1px solid rgba(155,123,107,0.4)' : 'none',
+              borderRadius: 20, padding: '6px 4px',
+              cursor: done ? 'default' : 'pointer',
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+            }}
+          >
+            {!status               ? '+ Read Next'
+             : status === 'added'      ? '✓ In List'
+             : status === 'moved'      ? '✓ Moved'
+             : status === 'onReadNext' ? '✓ On List'
+             : status === 'onSetAside' ? '↩ Move'
+             :                          '✓ In List'}
+          </button>
+        );
+      })()}
     </div>
   );
 }
@@ -95,7 +112,7 @@ export default function AuthorPage() {
   const [landmarks,     setLandmarks]     = useState([]);
   const [saving,     setSaving]     = useState(false);
   const [saved,      setSaved]      = useState(false);
-  const [readNextAdded, setReadNextAdded] = useState(new Set());
+  const [readNextStatus, setReadNextStatus] = useState({}); // { [title]: 'added'|'onReadNext'|'onSetAside'|'moved' }
 
   // Check if already saved
   useEffect(() => {
@@ -168,24 +185,37 @@ export default function AuthorPage() {
 
   const handleAddReadNext = async (title, coverUrl) => {
     if (!user || !title) return;
+    const isMoving = readNextStatus[title] === 'onSetAside';
+
+    if (!isMoving) {
+      const { onReadNext, onSetAside } = await checkBookOnShelves(user.uid, { id: null, title, author: author.name });
+      if (onReadNext) { setReadNextStatus(prev => ({ ...prev, [title]: 'onReadNext' })); return; }
+      if (onSetAside) { setReadNextStatus(prev => ({ ...prev, [title]: 'onSetAside' })); return; }
+    } else {
+      await removeFromSetAside(user.uid, { id: null, title, author: author.name });
+    }
+
     const bookId = title.replace(/\s+/g, '_');
+    const slug   = titleAuthorSlug(title, author.name);
     try {
       await setDoc(
         doc(db, 'users', user.uid, 'libraryReadNext', bookId),
         {
           title,
-          author:         author.name,
-          coverUrl:       coverUrl || null,
-          recommendedBy:  `Author Page: ${author.name}`,
-          placeName:      `${author.name}'s ${stateName}`,
-          state:          stateName,
-          date:           serverTimestamp(),
-          lastViewedAt:   null,
-          whoWhatWhere:   [title, author.name, stateName].join(' · '),
+          author:          author.name,
+          coverUrl:        coverUrl || null,
+          googleBooksId:   null,
+          titleAuthorSlug: slug,
+          recommendedBy:   `Author Page: ${author.name}`,
+          placeName:       `${author.name}'s ${stateName}`,
+          state:           stateName,
+          date:            serverTimestamp(),
+          lastViewedAt:    null,
+          whoWhatWhere:    [title, author.name, stateName].join(' · '),
         },
         { merge: true }
       );
-      setReadNextAdded(prev => new Set([...prev, title]));
+      setReadNextStatus(prev => ({ ...prev, [title]: isMoving ? 'moved' : 'added' }));
       getOrCreateBook({ title, authors: [author.name], coverUrl: coverUrl || '' }).catch(() => {});
     } catch (e) {
       console.error('[AuthorPage] readNext error', e);
@@ -282,7 +312,7 @@ export default function AuthorPage() {
                       key={i}
                       title={title}
                       coverUrl={covers[title] || null}
-                      added={readNextAdded.has(title)}
+                      status={readNextStatus[title] || null}
                       user={user}
                       onAddReadNext={() => handleAddReadNext(title, covers[title] || null)}
                     />

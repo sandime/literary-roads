@@ -5,12 +5,12 @@ import { db } from '../config/firebase';
 import { useAuth } from '../contexts/AuthContext';
 import {
   collection, getDocs, query, where,
-  doc, setDoc, serverTimestamp,
+  doc, setDoc, deleteDoc, serverTimestamp,
 } from 'firebase/firestore';
 import PosterIllustration from '../components/journey/PosterIllustrations';
 import { BookIcon, CoffeeCupIcon, LiteraryLandmarkIcon } from '../components/Icons';
 import SecretRoom from '../components/journey/SecretRoom';
-import { getOrCreateBook } from '../utils/booksCatalog';
+import { getOrCreateBook, checkBookOnShelves, titleAuthorSlug, removeFromSetAside } from '../utils/booksCatalog';
 
 const CAT_SRC = `${import.meta.env.BASE_URL}images/library-cat.png`;
 const JOURNEY_CAT_SRC = `${import.meta.env.BASE_URL}images/journey-cat.png`;
@@ -424,7 +424,7 @@ function JourneysDesktop({ categories, routes, filter, stateFilter, onSelectCate
 function BookCard({ book, index, onAddToReadNext, onCoverFetched, user, forceAdded }) {
   const [coverUrl, setCoverUrl] = useState(null);
   const [adding, setAdding]     = useState(false);
-  const [added, setAdded]       = useState(false);
+  const [status, setStatus]     = useState(null); // null | 'added' | 'onReadNext' | 'onSetAside' | 'moved'
 
   useEffect(() => {
     if (!book.title) return;
@@ -442,14 +442,16 @@ function BookCard({ book, index, onAddToReadNext, onCoverFetched, user, forceAdd
       .catch(() => {});
   }, [book.title, book.author]);
 
-  const handleAdd = async () => {
-    if (!user || adding || added) return;
+  const handleAdd = async (forceMove = false) => {
+    if (!user || adding || status === 'onReadNext' || status === 'added' || status === 'moved') return;
     setAdding(true);
-    try { await onAddToReadNext(book, index, coverUrl); setAdded(true); }
-    finally { setAdding(false); }
+    try {
+      const r = await onAddToReadNext(book, index, coverUrl, { forceMove });
+      setStatus(r);
+    } finally { setAdding(false); }
   };
 
-  const isDone = added || forceAdded;
+  const isDone = status === 'added' || status === 'moved' || status === 'onReadNext' || forceAdded;
 
   return (
     <div style={{
@@ -493,13 +495,24 @@ function BookCard({ book, index, onAddToReadNext, onCoverFetched, user, forceAdd
           <div style={{ fontFamily: 'Georgia, serif', fontSize: 11, color: P.muted, fontStyle: 'italic', marginBottom: 6, lineHeight: 1.4 }}>{book.description}</div>
         )}
         {user && (
-          <button onClick={handleAdd} disabled={adding || isDone} style={{
-            background: 'transparent', border: `1px solid ${isDone ? P.gold : P.teal}`,
-            borderRadius: 3, padding: '3px 8px', cursor: isDone ? 'default' : 'pointer',
-            fontFamily: 'Bungee, sans-serif', fontSize: 7, letterSpacing: '0.08em',
-            color: isDone ? P.gold : P.teal, opacity: adding ? 0.6 : 1,
-          }}>
-            {isDone ? 'ADDED' : adding ? '...' : '+ READ NEXT'}
+          <button
+            onClick={() => status === 'onSetAside' ? handleAdd(true) : handleAdd()}
+            disabled={adding || (isDone && status !== 'onSetAside')}
+            style={{
+              background: 'transparent',
+              border: `1px solid ${isDone && status !== 'onSetAside' ? P.gold : P.teal}`,
+              borderRadius: 3, padding: '3px 8px', cursor: (isDone && status !== 'onSetAside') ? 'default' : 'pointer',
+              fontFamily: 'Bungee, sans-serif', fontSize: 7, letterSpacing: '0.08em',
+              color: isDone && status !== 'onSetAside' ? P.gold : P.teal,
+              opacity: adding ? 0.6 : 1,
+            }}
+          >
+            {adding               ? '...'
+             : forceAdded || status === 'added'      ? 'ADDED'
+             : status === 'moved'      ? 'MOVED'
+             : status === 'onReadNext' ? '✓ ON LIST'
+             : status === 'onSetAside' ? '↩ MOVE'
+             :                          '+ READ NEXT'}
           </button>
         )}
       </div>
@@ -562,17 +575,28 @@ function RouteDetail({ route, onBack, isMobile, user, onShowLogin }) {
       return checkedStops[origIdx] !== false;
     });
 
-  const handleAddToReadNext = async (book, idx, coverUrl) => {
-    if (!user) { onShowLogin?.(); return; }
+  const handleAddToReadNext = async (book, idx, coverUrl, opts = {}) => {
+    if (!user) { onShowLogin?.(); return 'error'; }
+    if (!opts.forceMove) {
+      const { onReadNext, onSetAside } = await checkBookOnShelves(user.uid, book);
+      if (onReadNext) return 'onReadNext';
+      if (onSetAside) return 'onSetAside';
+    } else {
+      await removeFromSetAside(user.uid, book);
+    }
     const docId = `journey_${route.id}_book${idx}_${Date.now()}`;
+    const slug  = titleAuthorSlug(book.title || '', book.author || '');
     await setDoc(doc(db, 'users', user.uid, 'libraryReadNext', docId), {
-      title: book.title, author: book.author || '',
-      coverUrl: coverUrl || '',
-      whoWhatWhere: `From curated route: ${route.name}`,
-      date: serverTimestamp(),
-      lastViewedAt: null,
+      title:           book.title, author: book.author || '',
+      coverUrl:        coverUrl || '',
+      googleBooksId:   book.id || null,
+      titleAuthorSlug: slug,
+      whoWhatWhere:    `From curated route: ${route.name}`,
+      date:            serverTimestamp(),
+      lastViewedAt:    null,
     });
     getOrCreateBook({ title: book.title, authors: [book.author || ''], coverUrl: coverUrl || '', description: book.description || '' }).catch(() => {});
+    return opts.forceMove ? 'moved' : 'added';
   };
 
   const handleAddAllToReadNext = async () => {

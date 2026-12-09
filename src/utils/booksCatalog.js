@@ -9,7 +9,7 @@
 // real traffic to justify it — see that script for the enrichment logic.
 
 import { db } from '../config/firebase';
-import { doc, getDoc, setDoc, updateDoc, collection, getDocs, query, where, serverTimestamp } from 'firebase/firestore';
+import { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, query, where, limit, serverTimestamp } from 'firebase/firestore';
 
 const GB_KEY = import.meta.env.VITE_GOOGLE_PLACES_API_KEY || '';
 
@@ -57,6 +57,46 @@ export async function fetchBookCover(book) {
   } catch {}
 
   return null;
+}
+
+// Check which library shelves a book already occupies.
+// Returns { inBookLog, onReadNext, onSetAside, bookLogEntry, bookLogDocId }.
+export async function checkBookOnShelves(uid, book) {
+  const rawId  = (book.id || '').replace(/\//g, '_');
+  const author = book.author || (Array.isArray(book.authors) ? book.authors[0] : '') || '';
+  const slug   = titleAuthorSlug(book.title || '', author);
+  const [brSnap, rnIdSnap, rnGBSnap, rnTASnap, saIdSnap, saSlugSnap] = await Promise.all([
+    rawId    ? getDoc(doc(db, 'users', uid, 'booksRead',       rawId)) : Promise.resolve(null),
+    rawId    ? getDoc(doc(db, 'users', uid, 'libraryReadNext', rawId)) : Promise.resolve(null),
+    book.id  ? getDocs(query(collection(db, 'users', uid, 'libraryReadNext'), where('googleBooksId',   '==', book.id), limit(1))) : Promise.resolve(null),
+    slug     ? getDocs(query(collection(db, 'users', uid, 'libraryReadNext'), where('titleAuthorSlug', '==', slug),    limit(1))) : Promise.resolve(null),
+    rawId    ? getDoc(doc(db, 'users', uid, 'librarySetAside', rawId)) : Promise.resolve(null),
+    slug     ? getDoc(doc(db, 'users', uid, 'librarySetAside', slug))  : Promise.resolve(null),
+  ]);
+  const inBookLog  = !!brSnap?.exists();
+  const onReadNext = !!rnIdSnap?.exists() || (rnGBSnap && !rnGBSnap.empty) || (rnTASnap && !rnTASnap.empty);
+  const onSetAside = !!saIdSnap?.exists() || !!saSlugSnap?.exists();
+  const brData     = inBookLog ? brSnap.data() : null;
+  return {
+    inBookLog,
+    onReadNext,
+    onSetAside,
+    bookLogDocId: inBookLog ? brSnap.id : null,
+    bookLogEntry: brData
+      ? { finishedMonth: brData.finishedMonth || '', finishedYear: brData.finishedYear || '' }
+      : null,
+  };
+}
+
+// Remove a book from librarySetAside (both rawId and slug variants) before moving to Read Next.
+export async function removeFromSetAside(uid, book) {
+  const rawId  = (book.id || '').replace(/\//g, '_');
+  const author = book.author || (Array.isArray(book.authors) ? book.authors[0] : '') || '';
+  const slug   = titleAuthorSlug(book.title || '', author);
+  await Promise.all([
+    rawId             ? deleteDoc(doc(db, 'users', uid, 'librarySetAside', rawId)).catch(() => {}) : Promise.resolve(),
+    slug && slug !== rawId ? deleteDoc(doc(db, 'users', uid, 'librarySetAside', slug)).catch(() => {}) : Promise.resolve(),
+  ]);
 }
 
 // Create a bare-bones book doc if one doesn't exist yet.

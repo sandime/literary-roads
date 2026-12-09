@@ -678,7 +678,7 @@ export default function Profile({ onBack, onShowLibrary, onShowTrips, selectedSt
     const emit = () => {
       const questCount = booksData.filter(d => d.finishedYear === thisYear).length;
       const foundAtCounts = {};
-      booksData.forEach(d => (d.foundAt ?? []).forEach(tag => {
+      booksData.filter(d => !d.isReread).forEach(d => (d.foundAt ?? []).forEach(tag => {
         foundAtCounts[tag] = (foundAtCounts[tag] ?? 0) + 1;
       }));
       setReadingStats({

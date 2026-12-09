@@ -3,7 +3,7 @@ import { collection, doc, setDoc, deleteDoc, onSnapshot, serverTimestamp } from 
 import { db } from '../config/firebase';
 import { useAuth } from '../contexts/AuthContext';
 import { searchBooks } from '../utils/googleBooks';
-import { fetchBookCover, titleAuthorSlug } from '../utils/booksCatalog';
+import { fetchBookCover, titleAuthorSlug, checkBookOnShelves } from '../utils/booksCatalog';
 
 // ── Palette ───────────────────────────────────────────────────────────────────
 const L = {
@@ -311,6 +311,7 @@ export default function LibrarySetAside({ onBack, user: userProp }) {
   const [pendingBook,  setPending]    = useState(null); // book from search, awaiting sheet
   const [tryingAgain,  setTryingAgain] = useState(null); // id being moved
   const [removing,     setRemoving]   = useState(null);  // id being deleted
+  const [dupeBook,     setDupeBook]   = useState(null);  // book already set aside — show inline notice
   const carouselRef = useRef(null);
 
   // Real-time subscription
@@ -449,8 +450,26 @@ export default function LibrarySetAside({ onBack, user: userProp }) {
             <p style={{ fontFamily: 'Bungee, sans-serif', color: L.lavender, fontSize: 10, letterSpacing: '0.08em', marginBottom: 10 }}>
               FIND A BOOK
             </p>
-            <BookSearch onSelect={book => { setPending(book); setShowSearch(false); }} />
+            <BookSearch onSelect={async book => {
+              if (!user) return;
+              const { onSetAside } = await checkBookOnShelves(user.uid, book);
+              if (onSetAside) {
+                setDupeBook(book);
+                setShowSearch(false);
+                setTimeout(() => setDupeBook(null), 3500);
+                return;
+              }
+              setPending(book);
+              setShowSearch(false);
+            }} />
           </div>
+        )}
+
+        {dupeBook && (
+          <p style={{ fontFamily: 'Special Elite, serif', fontSize: 12, color: L.lavender,
+            fontStyle: 'italic', marginBottom: 14, animation: 'sa-fade-in 0.2s ease' }}>
+            ✓ "{dupeBook.title}" is already set aside.
+          </p>
         )}
 
         {/* Not signed in */}

@@ -34,7 +34,7 @@ const BEYOND = [
 
 function StackCard({ books, label, onClose, onAddToReadNext }) {
   const [index, setIndex] = useState(0);
-  const [addedId, setAddedId] = useState(null);
+  const [statusMap, setStatusMap] = useState({}); // bookId → 'added'|'onReadNext'|'onSetAside'|'moved'
   // covers: { [bookId]: url } — filled lazily from Google Books API
   const [covers, setCovers] = useState(() =>
     Object.fromEntries(books.filter(b => b.coverUrl).map(b => [b.id, b.coverUrl]))
@@ -173,26 +173,39 @@ function StackCard({ books, label, onClose, onAddToReadNext }) {
             )}
 
             {/* Add to Read Next */}
-            {onAddToReadNext && (
-              <button
-                onClick={() => {
-                  onAddToReadNext({ ...current, coverUrl: covers[current.id] || current.coverUrl });
-                  setAddedId(current.id);
-                  setTimeout(() => setAddedId(null), 2000);
-                }}
-                style={{
-                  width: '100%', marginBottom: 10,
-                  padding: '9px 0', borderRadius: 8, cursor: 'pointer',
-                  background: addedId === current.id ? `${L.turquoise}22` : L.turquoise,
-                  border: addedId === current.id ? `1.5px solid ${L.turquoise}` : 'none',
-                  fontFamily: 'Bungee, sans-serif', fontSize: 11,
-                  color: addedId === current.id ? L.turquoise : L.white,
-                  letterSpacing: '0.06em', transition: 'all 0.2s',
-                }}
-              >
-                {addedId === current.id ? '✓ ADDED TO READ NEXT' : '+ ADD TO READ NEXT'}
-              </button>
-            )}
+            {onAddToReadNext && (() => {
+              const st = statusMap[current.id] || null;
+              const done = st === 'onReadNext';
+              return (
+                <button
+                  onClick={async () => {
+                    if (done) return;
+                    const book = { ...current, coverUrl: covers[current.id] || current.coverUrl };
+                    const r = await onAddToReadNext(book, st === 'onSetAside' ? { forceMove: true } : {});
+                    setStatusMap(prev => ({ ...prev, [current.id]: r }));
+                  }}
+                  disabled={done}
+                  style={{
+                    width: '100%', marginBottom: 10, padding: '9px 0', borderRadius: 8,
+                    cursor: done ? 'default' : 'pointer',
+                    background: !st || st === 'onSetAside' ? L.turquoise
+                              : st === 'onReadNext'        ? 'rgba(0,0,0,0.12)'
+                              : `${L.turquoise}22`,
+                    border: (st && st !== 'onSetAside') ? `1.5px solid ${L.turquoise}` : 'none',
+                    fontFamily: 'Bungee, sans-serif', fontSize: 11,
+                    color: (st && st !== 'onSetAside') ? L.turquoise : L.white,
+                    letterSpacing: '0.06em', transition: 'all 0.2s',
+                  }}
+                >
+                  {!st                   ? '+ ADD TO READ NEXT'
+                   : st === 'added'      ? '✓ ADDED TO READ NEXT'
+                   : st === 'onReadNext' ? '✓ On your Read Next shelf'
+                   : st === 'onSetAside' ? '↩ Move to Read Next'
+                   : st === 'moved'      ? '✓ Moved to Read Next'
+                   :                      '✓ ADDED TO READ NEXT'}
+                </button>
+              );
+            })()}
 
             {/* Navigation */}
             {sortedBooks.length > 1 && (

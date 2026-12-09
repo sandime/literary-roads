@@ -1,5 +1,5 @@
 import { db } from '../config/firebase';
-import { getOrCreateBook } from './booksCatalog';
+import { getOrCreateBook, titleAuthorSlug } from './booksCatalog';
 import {
   collection, doc, getDoc, setDoc, addDoc, updateDoc, deleteDoc,
   onSnapshot, query, where, orderBy, limit, serverTimestamp, getDocs,
@@ -18,13 +18,14 @@ export async function addToReadNext(userId, book) {
   const bookId = raw.replace(/[^a-zA-Z0-9]/g, '_').slice(0, 100);
   const ref = doc(db, 'users', userId, 'libraryReadNext', bookId);
   await setDoc(ref, {
-    title:        book.title  || '',
-    author:       book.author || '',
-    coverId:      book.coverId || null,
-    addedAt:      serverTimestamp(),
-    date:         serverTimestamp(),
-    lastViewedAt: null,
-    source:       'swapMeet',
+    title:           book.title  || '',
+    author:          book.author || '',
+    coverId:         book.coverId || null,
+    titleAuthorSlug: titleAuthorSlug(book.title || '', book.author || ''),
+    addedAt:         serverTimestamp(),
+    date:            serverTimestamp(),
+    lastViewedAt:    null,
+    source:          'swapMeet',
   }, { merge: true });
   const coverUrl = book.coverId ? `https://covers.openlibrary.org/b/id/${book.coverId}-M.jpg` : '';
   getOrCreateBook({ title: book.title || '', authors: [book.author || ''], coverUrl }).catch(() => {});

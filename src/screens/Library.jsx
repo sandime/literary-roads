@@ -16,7 +16,7 @@ import ByEra from './ByEra';
 import BannedBooks from './BannedBooks';
 import LibrarySetAside from './LibrarySetAside';
 import { useDiscoveredAuthors } from '../utils/discoveredAuthors';
-import { getOrCreateBook } from '../utils/booksCatalog';
+import { getOrCreateBook, checkBookOnShelves, titleAuthorSlug, removeFromSetAside } from '../utils/booksCatalog';
 import { AUTHOR_TIDBITS } from '../data/authorTidbits';
 
 // ── Cover image helpers ───────────────────────────────────────────────────────
@@ -24,6 +24,14 @@ const CAT_SRC = `${import.meta.env.BASE_URL}images/library-cat.png`;
 // onLoad: catches Open Library's 1×1 placeholder GIF (loads but naturalWidth === 1)
 const onCoverLoad  = (e) => { if (e.target.naturalWidth <= 1) e.target.src = CAT_SRC; };
 const onCoverError = (e) => { e.target.onerror = null; e.target.src = CAT_SRC; };
+
+const LOG_MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+function formatLogDate({ finishedMonth, finishedYear } = {}) {
+  const parts = [];
+  if (finishedMonth) parts.push(LOG_MONTHS[Number(finishedMonth) - 1]);
+  if (finishedYear)  parts.push(String(finishedYear));
+  return parts.join(' ') || 'previously';
+}
 
 // ── Library palette ────────────────────────────────────────────────────────────
 const L = {
@@ -281,6 +289,7 @@ function EntryForm({
   initialBookType = 'fiction',
   initialWhatYouLearned = '', initialChangedThinking = '', initialWillApply = '',
   initialFoundWhereNote = '',
+  isReread = false,
 }) {
   const [rating, setRating] = useState(initialRating);
   const [finishedMonth, setFinishedMonth] = useState(initialMonth);
@@ -509,27 +518,29 @@ function EntryForm({
         </div>
       )}
 
-      {/* Where did you find this book? */}
-      <div style={{ marginBottom: 14 }}>
-        <label style={{ fontFamily: 'Bungee, sans-serif', fontSize: 10, color: L.turquoise, letterSpacing: '0.08em', display: 'block', marginBottom: 8 }}>WHERE DID YOU FIND THIS BOOK?</label>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
-          {FOUND_AT_OPTIONS.map(opt => (
-            <button key={opt} type="button" onClick={togglePill(setFoundAt, opt)} style={pillBtn(foundAt.includes(opt))}>
-              {opt.toUpperCase()}
-            </button>
-          ))}
+      {/* Where did you find this book? — hidden for rerereads */}
+      {!isReread && (
+        <div style={{ marginBottom: 14 }}>
+          <label style={{ fontFamily: 'Bungee, sans-serif', fontSize: 10, color: L.turquoise, letterSpacing: '0.08em', display: 'block', marginBottom: 8 }}>WHERE DID YOU FIND THIS BOOK?</label>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+            {FOUND_AT_OPTIONS.map(opt => (
+              <button key={opt} type="button" onClick={togglePill(setFoundAt, opt)} style={pillBtn(foundAt.includes(opt))}>
+                {opt.toUpperCase()}
+              </button>
+            ))}
+          </div>
+          {foundAt.includes('somewhere else') && (
+            <input
+              type="text"
+              value={foundWhereNote}
+              onChange={e => setFoundWhereNote(e.target.value.slice(0, 100))}
+              placeholder="Where exactly? (optional)"
+              maxLength={100}
+              style={{ ...inputStyle, marginTop: 8, fontSize: 12 }}
+            />
+          )}
         </div>
-        {foundAt.includes('somewhere else') && (
-          <input
-            type="text"
-            value={foundWhereNote}
-            onChange={e => setFoundWhereNote(e.target.value.slice(0, 100))}
-            placeholder="Where exactly? (optional)"
-            maxLength={100}
-            style={{ ...inputStyle, marginTop: 8, fontSize: 12 }}
-          />
-        )}
-      </div>
+      )}
 
       {/* How did this book make you feel — fiction */}
       {bookType === 'fiction' && (
@@ -694,7 +705,7 @@ function EntryForm({
       )}
 
       <div style={{ display: 'flex', gap: 8 }}>
-        <button onClick={() => onSave({ rating, finishedMonth, finishedYear: finishedYear ? Number(finishedYear) : '', format, reflection, vibeTags: logVibeTags, foundAt, foundWhereNote: foundAt.includes('somewhere else') ? (foundWhereNote.trim() || null) : null, feel, extras, recommend, isPrivate, personalNotes, personalNotesPrivate, bookType, whatYouLearned, changedThinking, willApply })}
+        <button onClick={() => onSave({ rating, finishedMonth, finishedYear: finishedYear ? Number(finishedYear) : '', format, reflection, vibeTags: logVibeTags, foundAt: isReread ? [] : foundAt, foundWhereNote: (!isReread && foundAt.includes('somewhere else')) ? (foundWhereNote.trim() || null) : null, feel, extras, recommend, isPrivate, personalNotes, personalNotesPrivate, bookType, whatYouLearned, changedThinking, willApply, isReread })}
           disabled={saving}
           style={{ ...primaryBtn, flex: 1, padding: 10, fontSize: 11, opacity: saving ? 0.5 : 1 }}>
           {saving ? 'SAVING...' : 'SAVE'}
@@ -1003,6 +1014,12 @@ export default function Library({ onBack }) {
   const [removeFromReadNextId, setRemoveFromReadNextId] = useState(null); // docId in libraryReadNext
   const [removeFromReadNextTitle, setRemoveFromReadNextTitle] = useState('');
 
+  // Pre-log dupe check state
+  const [preLogCheck, setPreLogCheck] = useState(null); // null | { book, bookLogEntry, bookLogDocId }
+  const [preLogChecking, setPreLogChecking] = useState(false);
+  const [readNextDupe, setReadNextDupe] = useState(null); // null | 'onReadNext' | 'onSetAside'
+  useEffect(() => { setReadNextDupe(null); }, [readNextBook]);
+
   // Real-time subscriptions
   useEffect(() => {
     if (!user) return;
@@ -1081,7 +1098,7 @@ export default function Library({ onBack }) {
     } catch (err) { console.error('[Library] delete postcard book:', err); }
   };
 
-  const handleAddBook = async ({ rating, finishedMonth, finishedYear, format, reflection, vibeTags, foundAt, foundWhereNote, feel, extras, recommend, isPrivate, personalNotes, personalNotesPrivate, bookType, whatYouLearned, changedThinking, willApply }) => {
+  const handleAddBook = async ({ rating, finishedMonth, finishedYear, format, reflection, vibeTags, foundAt, foundWhereNote, feel, extras, recommend, isPrivate, personalNotes, personalNotesPrivate, bookType, whatYouLearned, changedThinking, willApply, isReread }) => {
     if (!user || !selectedBook) return;
     setSaving(true); setSaveError('');
     try {
@@ -1098,6 +1115,7 @@ export default function Library({ onBack }) {
         whatYouLearned: whatYouLearned ?? '',
         changedThinking: changedThinking ?? '',
         willApply: willApply ?? '',
+        isReread: isReread ?? false,
         timestamp: serverTimestamp(),
       });
       setSelectedBook(null); setShowAddSearch(false);
@@ -1160,23 +1178,35 @@ export default function Library({ onBack }) {
   };
 
   const handleSaveReadNextManual = async () => {
-    if (!user || !readNextBook) return;
+    if (!user || !readNextBook || readNextDupe === 'onReadNext') return;
     setReadNextSaving(true);
+
+    if (!readNextDupe) {
+      const { onReadNext, onSetAside } = await checkBookOnShelves(user.uid, readNextBook);
+      if (onReadNext) { setReadNextDupe('onReadNext'); setReadNextSaving(false); return; }
+      if (onSetAside) { setReadNextDupe('onSetAside'); setReadNextSaving(false); return; }
+    }
+
+    if (readNextDupe === 'onSetAside') await removeFromSetAside(user.uid, readNextBook);
+
     try {
       const safeId = (readNextBook.id || '').replace(/\//g, '_');
-      const docId = `manual_${safeId}_${Date.now()}`;
+      const docId  = `manual_${safeId}_${Date.now()}`;
+      const slug   = titleAuthorSlug(readNextBook.title || '', readNextBook.author || '');
       await setDoc(doc(db, 'users', user.uid, 'libraryReadNext', docId), {
-        title:         readNextBook.title,
-        author:        readNextBook.author || '',
-        coverUrl:      readNextBook.coverURL || '',
-        googleBooksId: readNextBook.id,
-        whoWhatWhere:  readNextDiscovery.trim() || '',
-        date:          serverTimestamp(),
-        lastViewedAt:  null,
+        title:           readNextBook.title,
+        author:          readNextBook.author || '',
+        coverUrl:        readNextBook.coverURL || '',
+        googleBooksId:   readNextBook.id,
+        titleAuthorSlug: slug,
+        whoWhatWhere:    readNextDiscovery.trim() || '',
+        date:            serverTimestamp(),
+        lastViewedAt:    null,
       });
       setReadNextBook(null);
       setReadNextDiscovery('');
       setShowReadNextAdd(false);
+      setReadNextDupe(null);
       getOrCreateBook({ id: readNextBook.id, title: readNextBook.title, authors: [readNextBook.author || ''], coverUrl: readNextBook.coverURL || '', categories: readNextBook.categories || [], pageCount: readNextBook.pageCount || null }).catch(() => {});
     } catch (err) { console.error('[Library] save readNext manual:', err); }
     finally { setReadNextSaving(false); }
@@ -1244,17 +1274,60 @@ export default function Library({ onBack }) {
               </button>
             </div>
 
-            {showAddSearch && !selectedBook && (
+            {showAddSearch && !selectedBook && !preLogCheck && (
               <div style={{ marginBottom: 16, animation: 'lib-fade-in 0.2s ease' }}>
                 <p style={{ fontFamily: 'Bungee, sans-serif', color: L.turquoise, fontSize: 10, letterSpacing: '0.08em', marginBottom: 10 }}>FIND A BOOK</p>
-                <BookSearch onSelect={book => { setSelectedBook(book); setShowAddSearch(false); }} />
+                <BookSearch onSelect={async (book) => {
+                  if (!user) return;
+                  setPreLogChecking(true);
+                  const { inBookLog, bookLogEntry, bookLogDocId } = await checkBookOnShelves(user.uid, book);
+                  setPreLogChecking(false);
+                  if (inBookLog) {
+                    setPreLogCheck({ book, bookLogEntry, bookLogDocId });
+                    setShowAddSearch(false);
+                  } else {
+                    setSelectedBook(book);
+                    setShowAddSearch(false);
+                  }
+                }} />
+                {preLogChecking && (
+                  <p style={{ fontFamily: 'Special Elite, serif', color: L.muted, fontSize: 12, marginTop: 8, fontStyle: 'italic' }}>Checking your shelves…</p>
+                )}
+              </div>
+            )}
+
+            {preLogCheck && !selectedBook && (
+              <div style={{ marginBottom: 16, animation: 'lib-fade-in 0.2s ease',
+                background: L.card, border: `1.5px solid ${L.inputBdr}`, borderRadius: 12, padding: 16 }}>
+                <p style={{ fontFamily: 'Special Elite, serif', color: L.dark, fontSize: 14, lineHeight: 1.5, marginBottom: 14 }}>
+                  You logged <strong>{preLogCheck.book.title}</strong> in {formatLogDate(preLogCheck.bookLogEntry)}. Is this a reread?
+                </p>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <button onClick={() => { setSelectedBook({ ...preLogCheck.book, _isReread: true }); setPreLogCheck(null); }}
+                    style={{ ...primaryBtn, padding: '10px 16px', fontSize: 11, textAlign: 'center' }}>
+                    YES, REREAD
+                  </button>
+                  <button onClick={() => {
+                    const entry = sortedBooks.find(e => e.id === preLogCheck.bookLogDocId);
+                    if (entry) { setActiveCard(entry.id); setEditingEntry(entry); }
+                    setPreLogCheck(null);
+                  }}
+                    style={{ ...ghostBtn, padding: '10px 16px', fontSize: 11, textAlign: 'center' }}>
+                    EDIT MY EARLIER ENTRY
+                  </button>
+                  <button onClick={() => { setPreLogCheck(null); setShowAddSearch(false); }}
+                    style={{ ...ghostBtn, padding: '10px 16px', fontSize: 11, textAlign: 'center', color: L.muted }}>
+                    CANCEL
+                  </button>
+                </div>
               </div>
             )}
 
             {selectedBook && (
               <div style={{ marginBottom: 16, animation: 'lib-fade-in 0.2s ease' }}>
                 <EntryForm book={selectedBook} onSave={handleAddBook}
-                  onCancel={() => setSelectedBook(null)} saving={saving} saveError={saveError} />
+                  onCancel={() => setSelectedBook(null)} saving={saving} saveError={saveError}
+                  isReread={!!selectedBook._isReread} />
               </div>
             )}
 
@@ -1641,9 +1714,19 @@ export default function Library({ onBack }) {
                         onBlur={e => { e.currentTarget.style.borderColor = L.inputBdr; e.currentTarget.style.boxShadow = 'none'; }}
                       />
                     </div>
-                    <button onClick={handleSaveReadNextManual} disabled={readNextSaving}
-                      style={{ ...primaryBtn, background: L.peach, padding: '10px 20px', fontSize: 11, width: '100%', opacity: readNextSaving ? 0.6 : 1 }}>
-                      {readNextSaving ? 'SAVING...' : 'ADD TO READ NEXT'}
+                    <button onClick={handleSaveReadNextManual}
+                      disabled={readNextDupe === 'onReadNext' || readNextSaving}
+                      style={{ ...primaryBtn,
+                        background: readNextDupe === 'onReadNext' ? L.muted
+                                  : readNextDupe === 'onSetAside' ? L.teal
+                                  : L.peach,
+                        padding: '10px 20px', fontSize: 11, width: '100%',
+                        opacity: (readNextDupe === 'onReadNext' || readNextSaving) ? 0.6 : 1,
+                      }}>
+                      {readNextSaving               ? 'SAVING...'
+                       : readNextDupe === 'onReadNext' ? '✓ On your Read Next shelf'
+                       : readNextDupe === 'onSetAside' ? '↩ Move to Read Next'
+                       : 'ADD TO READ NEXT'}
                     </button>
                   </>
                 )}
@@ -1864,18 +1947,30 @@ export default function Library({ onBack }) {
   }
 
   // Shared handler for adding a book from any Librarian's Desk sub-screen
-  const handleAddFromDesk = async (book) => {
-    if (!user) return;
-    const docId = (book.id || book.title || 'book').replace(/[^a-zA-Z0-9]/g, '_').slice(0, 100);
-    const coverUrl = book.coverUrl || book.coverURL || null;
+  const handleAddFromDesk = async (book, opts = {}) => {
+    if (!user) return 'error';
+    if (!opts.forceMove) {
+      const { onReadNext, onSetAside } = await checkBookOnShelves(user.uid, book);
+      if (onReadNext) return 'onReadNext';
+      if (onSetAside) return 'onSetAside';
+    } else {
+      await removeFromSetAside(user.uid, book);
+    }
+    const docId     = (book.id || book.title || 'book').replace(/[^a-zA-Z0-9]/g, '_').slice(0, 100);
+    const coverUrl  = book.coverUrl || book.coverURL || null;
+    const authorStr = Array.isArray(book.authors) ? book.authors[0] || '' : (book.authors || '');
+    const slug      = titleAuthorSlug(book.title || '', authorStr);
     await setDoc(doc(db, 'users', user.uid, 'libraryReadNext', docId), {
-      title:        book.title || '',
-      author:       Array.isArray(book.authors) ? book.authors.join(', ') : (book.authors || ''),
-      coverUrl:     coverUrl || null,
-      lastViewedAt: null,
-      date:         serverTimestamp(),
-      source:       'librariansDesk',
+      title:           book.title || '',
+      author:          Array.isArray(book.authors) ? book.authors.join(', ') : (book.authors || ''),
+      coverUrl:        coverUrl || null,
+      googleBooksId:   book.id || null,
+      titleAuthorSlug: slug,
+      lastViewedAt:    null,
+      date:            serverTimestamp(),
+      source:          'librariansDesk',
     }, { merge: true });
+    return opts.forceMove ? 'moved' : 'added';
   };
 
   if (view === 'settingsMap') {

@@ -8,7 +8,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { db } from '../config/firebase';
 import { LibraryIcon } from '../components/Icons';
 import { fetchPublishedGuides } from '../utils/bookstoreGuides';
-import { getOrCreateBook } from '../utils/booksCatalog';
+import { getOrCreateBook, checkBookOnShelves } from '../utils/booksCatalog';
 import { subscribeToActiveSalon, subscribeToPastSalons } from '../utils/salon';
 import { getRandomFortune } from '../data/literaryFortunes.js';
 
@@ -467,11 +467,11 @@ function FortuneBooth({ user, autoTrigger = 0 }) {
     if (!user || !ticket?.book || saveStatus === 'saving') return;
     setSave('saving');
     try {
+      const { onReadNext, onSetAside } = await checkBookOnShelves(user.uid, ticket.book);
+      if (onReadNext) { setSave('dupe'); return; }
+      if (onSetAside) { setSave('setaside'); return; }
       const docId = ticket.book.id.replace(/\//g, '_');
-      const ref   = doc(db, 'users', user.uid, 'libraryReadNext', docId);
-      const snap  = await getDoc(ref);
-      if (snap.exists()) { setSave('dupe'); return; }
-      await setDoc(ref, {
+      await setDoc(doc(db, 'users', user.uid, 'libraryReadNext', docId), {
         title:         ticket.book.title,
         author:        ticket.book.author,
         coverUrl:      ticket.book.coverURL || '',
@@ -568,7 +568,11 @@ function FortuneBooth({ user, autoTrigger = 0 }) {
                   </span>
                 ) : saveStatus === 'dupe' ? (
                   <span style={{ fontFamily: 'var(--hs-mono)', fontSize: 11, color: HS.muted }}>
-                    Already on your list
+                    ✓ On your Read Next shelf
+                  </span>
+                ) : saveStatus === 'setaside' ? (
+                  <span style={{ fontFamily: 'var(--hs-mono)', fontSize: 11, color: HS.muted }}>
+                    ✓ Set aside
                   </span>
                 ) : (
                   <button onClick={saveBook} disabled={saveStatus === 'saving'} style={{

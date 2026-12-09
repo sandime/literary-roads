@@ -3,6 +3,7 @@
 // initialTab prop: 'tables' | 'townSquare' | 'myTable'
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { serverTimestamp } from 'firebase/firestore';
+import { checkBookOnShelves } from '../utils/booksCatalog';
 import { db } from '../config/firebase';
 import { useAuth } from '../contexts/AuthContext';
 import {
@@ -452,8 +453,20 @@ function TablesContent({ meet, user }) {
   const handleReadNext = async (books) => {
     if (!user) return;
     const list = Array.isArray(books) ? books : [books];
-    for (const b of list) await addToReadNext(user.uid, b).catch(() => {});
-    setToast(`${list.length > 1 ? `${list.length} books` : `"${list[0].title}"`} added to Read Next`);
+    let added = 0, skipped = 0;
+    for (const b of list) {
+      const { onReadNext, onSetAside } = await checkBookOnShelves(user.uid, { id: null, title: b.title, author: b.author });
+      if (onReadNext || onSetAside) { skipped++; continue; }
+      await addToReadNext(user.uid, b).catch(() => {});
+      added++;
+    }
+    if (added === 0 && skipped > 0) {
+      setToast(list.length === 1 ? `"${list[0].title}" is already on your shelf` : 'Already on your shelf');
+    } else if (skipped > 0) {
+      setToast(`${added} added · ${skipped} already on your shelf`);
+    } else {
+      setToast(`${list.length > 1 ? `${list.length} books` : `"${list[0].title}"`} added to Read Next`);
+    }
   };
 
   const filters = [
