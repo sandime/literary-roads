@@ -66,8 +66,16 @@ const LOG_VIBE_TAGS = [
 ];
 const FOUND_AT_OPTIONS = [
   'recommendation', 'podcast', 'library', 'bookstore',
-  "friend's shelf", 'book review', 'Instagram', 'BookTok', 'book app', 'book festival', 'Literary Roads', 'somewhere else',
+  "friend's shelf", 'book review', 'book club', 'social media', 'book app', 'book festival', 'Literary Roads', 'somewhere else',
 ];
+const BOOK_REVIEW_SOURCES = [
+  'The New York Times', 'The New Yorker', 'The Atlantic', 'The Guardian', 'NPR Books',
+  'Kirkus Reviews', 'Publishers Weekly', 'Book Riot', 'Another review or magazine',
+];
+const BOOK_CLUB_SOURCES  = ["Oprah's Book Club", "Reese's Book Club", 'GMA Book Club', 'Another book club'];
+const SOCIAL_MEDIA_SOURCES = ['BookTok', 'Instagram', 'Substack', 'Another'];
+// Categories that have a sub-picker — used to clear foundSource on deselect
+const SOURCE_PICKER_CATS = new Set(['book review', 'book club', 'social media']);
 const FEEL_OPTIONS    = ['joyful', 'changed', 'sad', 'emotional', 'introspective', 'fearful', 'transported', 'validated', 'intrigued', 'nostalgic', 'wonder', 'inspired', 'unsettled', 'unmoved', 'indifferent', 'bored', 'disconnected', 'annoyed', 'angry'];
 const EXTRAS_OPTIONS  = ['memorable characters', 'unforgettable line', 'scenery', 'great premise'];
 
@@ -280,6 +288,44 @@ function BookSearch({ onSelect }) {
 }
 
 // ── Entry form (Book Log) ─────────────────────────────────────────────────────
+// Reusable sub-picker shown when a specific foundAt category is selected.
+// options: string[] — last item is treated as the free-text "other" option.
+// value / onChange: the per-category string inside foundSource.
+function FoundSourcePicker({ options, value, onChange, inputPlaceholder = 'Which one?' }) {
+  const otherLabel = options[options.length - 1];
+  const knownOptions = options.slice(0, -1);
+  // Track "other mode" separately so the text input stays visible while the user types
+  const [otherMode, setOtherMode] = useState(() => value !== '' && !knownOptions.includes(value));
+  const selectVal = otherMode ? otherLabel : (value || '');
+  const selStyle = {
+    ...inputStyle, cursor: 'pointer',
+    appearance: 'none', WebkitAppearance: 'none',
+    color: selectVal ? L.dark : L.muted,
+  };
+  return (
+    <div style={{ marginTop: 8 }}>
+      <select value={selectVal} onChange={e => {
+        if (e.target.value === otherLabel) {
+          setOtherMode(true);
+          onChange('');
+        } else {
+          setOtherMode(false);
+          onChange(e.target.value);
+        }
+      }} style={selStyle}>
+        <option value="">Which one? (optional)</option>
+        {options.map(o => <option key={o} value={o}>{o}</option>)}
+      </select>
+      {otherMode && (
+        <input type="text" value={value} maxLength={100}
+          onChange={e => onChange(e.target.value.slice(0, 100))}
+          placeholder={inputPlaceholder}
+          style={{ ...inputStyle, marginTop: 6, fontSize: 12 }} />
+      )}
+    </div>
+  );
+}
+
 function EntryForm({
   book, onSave, onCancel, saving, saveError, editMode = false,
   initialRating = 0, initialMonth = '', initialYear = '', initialFormat = 'read',
@@ -288,7 +334,7 @@ function EntryForm({
   initialIsPrivate = false, initialPersonalNotes = '', initialPersonalNotesPrivate = true,
   initialBookType = 'fiction',
   initialWhatYouLearned = '', initialChangedThinking = '', initialWillApply = '',
-  initialFoundWhereNote = '',
+  initialFoundWhereNote = '', initialFoundSource = {},
   isReread = false,
 }) {
   const [rating, setRating] = useState(initialRating);
@@ -299,6 +345,7 @@ function EntryForm({
   const [logVibeTags, setLogVibeTags] = useState(initialVibeTags);
   const [foundAt, setFoundAt] = useState(initialFoundAt);
   const [foundWhereNote, setFoundWhereNote] = useState(initialFoundWhereNote);
+  const [foundSource, setFoundSource] = useState(initialFoundSource);
   const [feel, setFeel] = useState(initialFeel);
   const [extras, setExtras] = useState(initialExtras);
   const [recommend, setRecommend] = useState(initialRecommend);
@@ -524,11 +571,37 @@ function EntryForm({
           <label style={{ fontFamily: 'Bungee, sans-serif', fontSize: 10, color: L.turquoise, letterSpacing: '0.08em', display: 'block', marginBottom: 8 }}>WHERE DID YOU FIND THIS BOOK?</label>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
             {FOUND_AT_OPTIONS.map(opt => (
-              <button key={opt} type="button" onClick={togglePill(setFoundAt, opt)} style={pillBtn(foundAt.includes(opt))}>
+              <button key={opt} type="button" onClick={() => {
+                setFoundAt(prev => {
+                  if (SOURCE_PICKER_CATS.has(opt) && prev.includes(opt))
+                    setFoundSource(fs => { const next = { ...fs }; delete next[opt]; return next; });
+                  return prev.includes(opt) ? prev.filter(v => v !== opt) : [...prev, opt];
+                });
+              }} style={pillBtn(foundAt.includes(opt))}>
                 {opt.toUpperCase()}
               </button>
             ))}
           </div>
+          {foundAt.includes('book review') && (
+            <FoundSourcePicker
+              options={BOOK_REVIEW_SOURCES}
+              value={foundSource['book review'] ?? ''}
+              onChange={v => setFoundSource(fs => ({ ...fs, 'book review': v }))}
+              inputPlaceholder="Which publication?" />
+          )}
+          {foundAt.includes('book club') && (
+            <FoundSourcePicker
+              options={BOOK_CLUB_SOURCES}
+              value={foundSource['book club'] ?? ''}
+              onChange={v => setFoundSource(fs => ({ ...fs, 'book club': v }))}
+              inputPlaceholder="Which book club?" />
+          )}
+          {foundAt.includes('social media') && (
+            <FoundSourcePicker
+              options={SOCIAL_MEDIA_SOURCES}
+              value={foundSource['social media'] ?? ''}
+              onChange={v => setFoundSource(fs => ({ ...fs, 'social media': v }))} />
+          )}
           {foundAt.includes('somewhere else') && (
             <input
               type="text"
@@ -705,7 +778,7 @@ function EntryForm({
       )}
 
       <div style={{ display: 'flex', gap: 8 }}>
-        <button onClick={() => onSave({ rating, finishedMonth, finishedYear: finishedYear ? Number(finishedYear) : '', format, reflection, vibeTags: logVibeTags, foundAt: isReread ? [] : foundAt, foundWhereNote: (!isReread && foundAt.includes('somewhere else')) ? (foundWhereNote.trim() || null) : null, feel, extras, recommend, isPrivate, personalNotes, personalNotesPrivate, bookType, whatYouLearned, changedThinking, willApply, isReread })}
+        <button onClick={() => { const cleanedSource = isReread ? null : Object.fromEntries(Object.entries(foundSource).filter(([cat, v]) => foundAt.includes(cat) && v && v.trim()).map(([cat, v]) => [cat, v.trim()])); onSave({ rating, finishedMonth, finishedYear: finishedYear ? Number(finishedYear) : '', format, reflection, vibeTags: logVibeTags, foundAt: isReread ? [] : foundAt, foundWhereNote: (!isReread && foundAt.includes('somewhere else')) ? (foundWhereNote.trim() || null) : null, foundSource: (cleanedSource && Object.keys(cleanedSource).length) ? cleanedSource : null, feel, extras, recommend, isPrivate, personalNotes, personalNotesPrivate, bookType, whatYouLearned, changedThinking, willApply, isReread }); }}
           disabled={saving}
           style={{ ...primaryBtn, flex: 1, padding: 10, fontSize: 11, opacity: saving ? 0.5 : 1 }}>
           {saving ? 'SAVING...' : 'SAVE'}
@@ -1098,7 +1171,7 @@ export default function Library({ onBack }) {
     } catch (err) { console.error('[Library] delete postcard book:', err); }
   };
 
-  const handleAddBook = async ({ rating, finishedMonth, finishedYear, format, reflection, vibeTags, foundAt, foundWhereNote, feel, extras, recommend, isPrivate, personalNotes, personalNotesPrivate, bookType, whatYouLearned, changedThinking, willApply, isReread }) => {
+  const handleAddBook = async ({ rating, finishedMonth, finishedYear, format, reflection, vibeTags, foundAt, foundWhereNote, foundSource, feel, extras, recommend, isPrivate, personalNotes, personalNotesPrivate, bookType, whatYouLearned, changedThinking, willApply, isReread }) => {
     if (!user || !selectedBook) return;
     setSaving(true); setSaveError('');
     try {
@@ -1107,7 +1180,9 @@ export default function Library({ onBack }) {
         bookTitle: selectedBook.title, bookAuthor: selectedBook.author,
         bookCover: selectedBook.coverURL || null, googleBooksId: selectedBook.id,
         rating, finishedMonth, finishedYear: finishedYear ? Number(finishedYear) : '',
-        format, reflection, vibeTags, foundAt, foundWhereNote: foundWhereNote ?? null, feel, extras, recommend,
+        format, reflection, vibeTags, foundAt, foundWhereNote: foundWhereNote ?? null,
+        foundSource: foundSource ?? null,
+        feel, extras, recommend,
         isPrivate: isPrivate ?? false,
         personalNotes: personalNotes ?? '',
         personalNotesPrivate: personalNotesPrivate ?? true,
@@ -1134,12 +1209,14 @@ export default function Library({ onBack }) {
     } finally { setSaving(false); }
   };
 
-  const handleEditSave = async ({ rating, finishedMonth, finishedYear, format, reflection, vibeTags, foundAt, foundWhereNote, feel, extras, recommend, isPrivate, personalNotes, personalNotesPrivate, bookType, whatYouLearned, changedThinking, willApply }) => {
+  const handleEditSave = async ({ rating, finishedMonth, finishedYear, format, reflection, vibeTags, foundAt, foundWhereNote, foundSource, feel, extras, recommend, isPrivate, personalNotes, personalNotesPrivate, bookType, whatYouLearned, changedThinking, willApply }) => {
     if (!user || !editingEntry) return;
     setEditSaving(true);
     try {
       await updateDoc(doc(db, 'users', user.uid, 'booksRead', editingEntry.id), {
-        rating, finishedMonth, finishedYear, format, reflection, vibeTags, foundAt, foundWhereNote: foundWhereNote ?? null, feel, extras, recommend,
+        rating, finishedMonth, finishedYear, format, reflection, vibeTags, foundAt,
+        foundWhereNote: foundWhereNote ?? null, foundSource: foundSource ?? null,
+        feel, extras, recommend,
         isPrivate: isPrivate ?? false,
         personalNotes: personalNotes ?? '',
         personalNotesPrivate: personalNotesPrivate ?? true,
@@ -1437,6 +1514,7 @@ export default function Library({ onBack }) {
                       initialChangedThinking={editingEntry.changedThinking ?? ''}
                       initialWillApply={editingEntry.willApply ?? ''}
                       initialFoundWhereNote={editingEntry.foundWhereNote ?? ''}
+                      initialFoundSource={typeof editingEntry.foundSource === 'object' && editingEntry.foundSource !== null ? editingEntry.foundSource : {}}
                       onSave={handleEditSave} onCancel={() => setEditingEntry(null)} saving={editSaving} />
                   </div>
                 )}
