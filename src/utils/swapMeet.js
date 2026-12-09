@@ -77,15 +77,27 @@ export function subscribeToMyTable(meetId, userId, callback) {
   );
 }
 
-export async function saveMyTable(meetId, userId, tableData) {
+// meetMeta: { hostCity, hostState, theme, openAt } — passed on first join to write history
+export async function saveMyTable(meetId, userId, tableData, meetMeta = null) {
   const ref = doc(db, 'swapMeets', meetId, 'tables', userId);
   const snap = await getDoc(ref);
+  const isNewJoin = !snap.exists();
   await setDoc(ref, {
     ...tableData,
     userId,
-    joinedAt: snap.exists() ? snap.data().joinedAt : serverTimestamp(),
+    joinedAt: isNewJoin ? serverTimestamp() : snap.data().joinedAt,
     updatedAt: serverTimestamp(),
   }, { merge: true });
+  if (isNewJoin && meetMeta) {
+    setDoc(doc(db, 'users', userId, 'swapMeetHistory', meetId), {
+      meetId,
+      hostCity:  meetMeta.hostCity  || '',
+      hostState: meetMeta.hostState || '',
+      theme:     meetMeta.theme     || null,
+      openAt:    meetMeta.openAt    || null,
+      joinedAt:  serverTimestamp(),
+    }).catch(() => {});
+  }
 }
 
 // ── Town Square ───────────────────────────────────────────────────────────────

@@ -72,7 +72,7 @@ const BOOK_REVIEW_SOURCES = [
   'The New York Times', 'The New Yorker', 'The Atlantic', 'The Guardian', 'NPR Books',
   'Kirkus Reviews', 'Publishers Weekly', 'Book Riot', 'Another review or magazine',
 ];
-const BOOK_CLUB_SOURCES  = ["Oprah's Book Club", "Reese's Book Club", 'GMA Book Club', 'Another book club'];
+const BOOK_CLUB_SOURCES  = ["Oprah's Book Club", "Reese's Book Club", 'GMA Book Club', 'Literary Roads Salon', 'Another book club'];
 const SOCIAL_MEDIA_SOURCES = ['BookTok', 'Instagram', 'Substack', 'Another'];
 // Categories that have a sub-picker — used to clear foundSource on deselect
 const SOURCE_PICKER_CATS = new Set(['book review', 'book club', 'social media']);

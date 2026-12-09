@@ -692,7 +692,7 @@ function MyTableContent({ meet, user }) {
         books,
         isPublic,
         statesVisited: myTable?.statesVisited || [],
-      });
+      }, { hostCity: meet.hostCity, hostState: meet.hostState, theme: meet.theme || null, openAt: meet.openAt || null });
       setToast('Table saved');
     } catch { setToast('Save failed'); }
     finally { setSaving(false); }
