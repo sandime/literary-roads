@@ -82,6 +82,7 @@ const SECTIONS = [
       'Your "Want to Read" list',
       'Your personal travel stats',
       'Your check-in history',
+      'Your Year in Review snapshot',
     ],
     controls: 'You can delete your guestbook posts, tale contributions, and shared routes at any time. You can delete your entire account and all associated data from your profile.',
   },

@@ -87,7 +87,7 @@ export function SalonEntryJoin({ period, user, onEnroll, onEnter, salonCatUrl })
     if (!user || enrolling) return;
     setEnrolling(true);
     try {
-      await enrollInSalon(period.id, user.uid);
+      await enrollInSalon(period.id, user.uid, period);
       onEnroll();
     } catch (err) {
       console.error('[SalonEntry] enroll failed', err);

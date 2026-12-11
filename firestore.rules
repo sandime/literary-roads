@@ -138,6 +138,12 @@ service cloud.firestore {
       match /librarySetAside/{docId} {
         allow read, write: if request.auth != null && request.auth.uid == userId;
       }
+      match /swapMeetHistory/{meetId} {
+        allow read, write: if request.auth != null && request.auth.uid == userId;
+      }
+      match /yearInReview/{year} {
+        allow read, write: if request.auth != null && request.auth.uid == userId;
+      }
     }
 
     // ── Storied Places: public read, admin-only write ────────────────────────

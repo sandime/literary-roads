@@ -12,6 +12,7 @@ import { deleteAccount } from '../utils/deleteAccount';
 import { BackArrowIcon } from '../components/Icons';
 import SalonProfileCard from '../components/salon/SalonProfileCard';
 import { subscribeToActiveSalon, subscribeToEnrollment } from '../utils/salon';
+import { isYirOpen } from '../utils/yirWindow';
 import {
   QUEST_PRESETS,
   computeQuestStats,
@@ -1147,6 +1148,34 @@ export default function Profile({ onBack, onShowLibrary, onShowTrips, selectedSt
       {activeSalon && (
         <div className="w-full max-w-lg">
           <SalonProfileCard period={activeSalon} user={user} enrolled={salonEnrolled}/>
+        </div>
+      )}
+
+      {/* ── Year in Review ── */}
+      {user && isYirOpen(user.uid) && (
+        <div className="w-full max-w-lg mb-5">
+          <button
+            onClick={() => { window.location.hash = '#/year-in-review'; }}
+            style={{
+              width: '100%', padding: '14px 20px', borderRadius: 12,
+              background: 'linear-gradient(135deg, #0d1124 0%, #111829 100%)',
+              border: '1.5px solid #4DE3DA',
+              boxShadow: '0 0 18px rgba(77,227,218,0.22)',
+              cursor: 'pointer', display: 'flex', alignItems: 'center',
+              justifyContent: 'space-between',
+            }}
+          >
+            <div style={{ textAlign: 'left' }}>
+              <div className="font-bungee" style={{ fontSize: 11, color: '#4DE3DA',
+                letterSpacing: '0.1em', marginBottom: 3 }}>
+                YEAR IN REVIEW
+              </div>
+              <div className="font-special-elite" style={{ fontSize: 13, color: 'rgba(245,235,214,0.7)' }}>
+                Your {new Date().getFullYear() - 1} on the road
+              </div>
+            </div>
+            <span style={{ fontFamily: '"Bungee", sans-serif', fontSize: 20, color: '#4DE3DA' }}>→</span>
+          </button>
         </div>
       )}
 

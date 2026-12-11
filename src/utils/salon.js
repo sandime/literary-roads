@@ -23,8 +23,10 @@ export function subscribeToActiveSalon(callback) {
 // bookData (optional) is the salon period object — used to add the book to Read Next.
 export async function enrollInSalon(salonId, userId, bookData = null) {
   await setDoc(doc(db, 'users', userId, 'salonEnrollments', salonId), {
-    enrolledAt: serverTimestamp(),
+    enrolledAt:  serverTimestamp(),
     hasReviewed: false,
+    ...(bookData?.bookTitle  ? { bookTitle:  bookData.bookTitle }  : {}),
+    ...(bookData?.bookAuthor ? { bookAuthor: bookData.bookAuthor } : {}),
   });
   if (bookData?.bookTitle) {
     setDoc(doc(db, 'users', userId, 'wantToRead', `salon_${salonId}`), {

@@ -50,6 +50,7 @@ export async function deleteAccount(userId) {
     'checkInHistory',
     'badges',
     'savedStops',
+    'yearInReview',
   ];
   for (const name of subcollections) {
     await deleteSubcollection(userId, name);

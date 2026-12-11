@@ -63,10 +63,15 @@ const _cached = async (key, fn) => {
   return promise;
 };
 
-// Extract 2-letter state code from Mapbox context array (e.g. "US-OR" → "OR")
+// Extract 2-letter state code from Mapbox context array (e.g. "US-OR" → "OR").
+// Puerto Rico is sometimes returned as a country (short_code "pr") rather than
+// a US region, so we also check the country context for the PR case.
 const extractState = (context = []) => {
   const region = context?.find(c => c.id?.startsWith('region.'));
-  return (region?.short_code || '').replace(/^US-/, '');
+  if (region?.short_code) return region.short_code.replace(/^US-/, '');
+  const country = context?.find(c => c.id?.startsWith('country.'));
+  if (country?.short_code?.toLowerCase() === 'pr') return 'PR';
+  return '';
 };
 
 // ── City / locality autocomplete ──────────────────────────────────────────────
@@ -90,12 +95,14 @@ export const autocompleteCity = async (input, regionCodes = ['US'], stateCode = 
       if (!data.features) return [];
       return data.features.map(f => {
         const state = extractState(f.context);
+        const rawLabel = f.place_name || f.text || '';
+        const label = rawLabel.replace(/,\s*(United States|USA|US)\b/gi, '').trim();
         return {
           id:      f.id,
           placeId: f.id,
           display: f.text || '',
           state,
-          label:   f.place_name || f.text || '',
+          label,
           lat:     f.geometry.coordinates[1],
           lng:     f.geometry.coordinates[0],
         };
@@ -111,9 +118,12 @@ export const autocompleteCity = async (input, regionCodes = ['US'], stateCode = 
         // Fallback: nationwide (no bbox), but still prefer state matches first
         const nationwide = await fetchResults(null);
         const stateFirst = nationwide.filter(r => r.state === stateCode);
-        return stateFirst.length >= 1
-          ? [...stateFirst, ...nationwide.filter(r => r.state !== stateCode)].slice(0, 6)
-          : nationwide;
+        if (stateFirst.length >= 1)
+          return [...stateFirst, ...nationwide.filter(r => r.state !== stateCode)].slice(0, 6);
+        // Last resort: use bbox-constrained results — geographically correct even
+        // when extractState can't derive the state code (happens with PR).
+        if (all.length > 0) return all;
+        return nationwide;
       }
       return fetchResults(null);
     } catch (err) {
