@@ -396,9 +396,13 @@ export async function computeYearInReview(uid, year) {
   };
 
   // ── Card 14: closing + next-year goal ─────────────────────────────────────
+  // Before rollover: goalNext holds the explicitly-set next-year goal.
+  // After rollover: goalNext is gone; the goal now lives in goalCurrent (year === year+1).
   const closing = {
     nextYear:     year + 1,
-    nextYearGoal: goalNext?.year === year + 1 ? goalNext.goal : null,
+    nextYearGoal: goalNext?.year === year + 1
+      ? goalNext.goal
+      : (goalCurrent?.year === year + 1 ? goalCurrent.goal : null),
   };
 
   return {

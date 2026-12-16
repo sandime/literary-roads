@@ -17,11 +17,13 @@ import {
   QUEST_PRESETS,
   computeQuestStats,
   subscribeToReadingGoal,
+  subscribeToNextGoal,
   setReadingGoal,
   updateReadingGoalValue,
-  archiveAndResetYear,
+  setNextYearGoal,
+  clearNextYearGoal,
+  rolloverYear,
   subscribeToQuestHistory,
-  countBooksForYear,
 } from '../utils/readingQuest';
 
 // ── Book cover card (profile display) ──────────────────────────────────────
@@ -312,8 +314,10 @@ function BookModal({ favoriteBooks, onAdd, onRemove, onClose }) {
 }
 
 // ── Reading Quest: Goal-setting / change modal ──────────────────────────────
-function GoalModal({ currentGoal, booksRead, onSave, onClose, errorMsg = '' }) {
-  const isNew = !currentGoal;
+function GoalModal({ currentGoal, booksRead, onSave, onClose, errorMsg = '', targetYear }) {
+  const year   = targetYear || new Date().getFullYear();
+  const isNew  = !currentGoal;
+  const isFuture = year > new Date().getFullYear();
   const [selected, setSelected] = useState(() => {
     if (!currentGoal) return 52;
     const preset = QUEST_PRESETS.find(p => p.value === currentGoal);
@@ -350,7 +354,9 @@ function GoalModal({ currentGoal, booksRead, onSave, onClose, errorMsg = '' }) {
 
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
           <h3 className="font-bungee" style={{ color: '#40E0D0', fontSize: '14px', letterSpacing: '0.06em', textShadow: '0 0 10px rgba(64,224,208,0.5)' }}>
-            {isNew ? 'SET YOUR READING QUEST' : 'CHANGE YOUR READING GOAL'}
+            {isFuture
+              ? (isNew ? `SET YOUR ${year} GOAL` : `UPDATE YOUR ${year} GOAL`)
+              : (isNew ? 'SET YOUR READING QUEST' : 'CHANGE YOUR READING GOAL')}
           </h3>
           <button onClick={onClose} style={{
             background: 'transparent', border: '1.5px solid rgba(64,224,208,0.4)',
@@ -361,9 +367,9 @@ function GoalModal({ currentGoal, booksRead, onSave, onClose, errorMsg = '' }) {
         </div>
 
         <p className="font-special-elite" style={{ fontSize: '12px', color: 'rgba(192,192,192,0.55)', marginBottom: '4px' }}>
-          How many books do you want to read in {new Date().getFullYear()}?
+          How many books do you want to read in {year}?
         </p>
-        {!isNew && (
+        {!isNew && !isFuture && (
           <p className="font-special-elite" style={{ fontSize: '11px', color: 'rgba(255,78,0,0.7)', marginBottom: '14px' }}>
             Current: {currentGoal} books · Progress: {booksRead}/{currentGoal}
           </p>
@@ -470,7 +476,7 @@ function GoalModal({ currentGoal, booksRead, onSave, onClose, errorMsg = '' }) {
             transition: 'background 0.2s',
           }}
         >
-          {isNew ? 'START QUEST' : 'UPDATE GOAL'}
+          {isFuture ? `SET ${year} GOAL` : (isNew ? 'START QUEST' : 'UPDATE GOAL')}
         </button>
       </div>
     </div>
@@ -636,10 +642,13 @@ export default function Profile({ onBack, onShowLibrary, onShowTrips, selectedSt
   const [activeCheckIn, setActiveCheckIn] = useState(null); // { locationId, checkInId } | null
   // Reading Quest
   const [readingGoal, setReadingGoalState] = useState(null); // { goal, year } | null
+  const [nextGoal, setNextGoal]             = useState(null); // { goal, year } | null
   const [showGoalModal, setShowGoalModal]   = useState(false);
+  const [goalModalMode, setGoalModalMode]   = useState('current'); // 'current' | 'next'
   const [goalSaveError, setGoalSaveError]   = useState('');
   const [showQuestHistory, setShowQuestHistory] = useState(false);
   const [questHistory, setQuestHistory]     = useState([]);
+  const [bannerMeta, setBannerMeta]         = useState({ snoozeUntil: 0, snoozeCount: 0, dismissedForYear: null });
   const yearResetDoneRef = useRef(false);
 
   // Real-time sync: onSnapshot fires immediately on mount and on any cross-device change
@@ -660,6 +669,11 @@ export default function Profile({ onBack, onShowLibrary, onShowTrips, selectedSt
         setSoundEnabled(data.soundEnabled !== false); // default true
         setSwapMeetReminder(data.swapMeetReminder !== false); // default true
         setActiveCheckIn(data.activeCheckIn || null);
+        setBannerMeta({
+          snoozeUntil:    data.nextGoalSnoozeUntil    ?? 0,
+          snoozeCount:    data.nextGoalSnoozeCount    ?? 0,
+          dismissedForYear: data.nextGoalBannerDismissedForYear ?? null,
+        });
       },
       (err) => console.error('[Profile] snapshot:', err),
     );
@@ -703,24 +717,26 @@ export default function Profile({ onBack, onShowLibrary, onShowTrips, selectedSt
     return () => { unsubBooks(); unsubWant(); };
   }, [user]);
 
-  // Reading Goal subscription + yearly reset
+  // Reading Goal subscription + yearly reset (backup to App.jsx trigger)
   useEffect(() => {
     if (!user) return;
     const unsub = subscribeToReadingGoal(user.uid, async (data) => {
       if (!data) { setReadingGoalState(null); return; }
       const thisYear = new Date().getFullYear();
-      // Auto-archive and reset if goal is from a prior year (runs once per session)
       if (data.year < thisYear && !yearResetDoneRef.current) {
         yearResetDoneRef.current = true;
-        try {
-          const lastYearBooks = await countBooksForYear(user.uid, data.year);
-          await archiveAndResetYear(user.uid, data.year, data.goal, lastYearBooks);
-        } catch (err) { console.error('[Profile] year reset:', err); }
-        return; // subscription will fire again with the new doc
+        rolloverYear(user.uid).catch(err => console.error('[Profile] year reset:', err));
+        return; // subscription will fire again with the updated doc
       }
       setReadingGoalState(data);
     });
     return unsub;
+  }, [user]);
+
+  // Next-year goal subscription
+  useEffect(() => {
+    if (!user) return;
+    return subscribeToNextGoal(user.uid, setNextGoal);
   }, [user]);
 
   // Quest history subscription
@@ -771,9 +787,17 @@ export default function Profile({ onBack, onShowLibrary, onShowTrips, selectedSt
   const handleSaveGoal = async (goal) => {
     if (!user) return;
     setGoalSaveError('');
+    const now = new Date();
+    const nextYr = now.getMonth() === 11 ? now.getFullYear() + 1 : now.getFullYear();
     try {
-      if (readingGoal) await updateReadingGoalValue(user.uid, goal);
-      else             await setReadingGoal(user.uid, goal);
+      if (goalModalMode === 'next') {
+        await setNextYearGoal(user.uid, goal);
+        await updateDoc(doc(db, 'users', user.uid), { nextGoalBannerDismissedForYear: nextYr });
+      } else if (readingGoal) {
+        await updateReadingGoalValue(user.uid, goal);
+      } else {
+        await setReadingGoal(user.uid, goal);
+      }
       setShowGoalModal(false);
     } catch (err) {
       console.error('[Profile] save goal:', err);
@@ -781,6 +805,35 @@ export default function Profile({ onBack, onShowLibrary, onShowTrips, selectedSt
         ? 'Permission denied — ensure Firestore rules allow writes to users/{uid}/readingGoals'
         : 'Could not save goal. Please try again.');
     }
+  };
+
+  const handleKeepGoal = async () => {
+    if (!user || !readingGoal) return;
+    const now = new Date();
+    const nextYr = now.getMonth() === 11 ? now.getFullYear() + 1 : now.getFullYear();
+    try {
+      await setNextYearGoal(user.uid, readingGoal.goal);
+      await updateDoc(doc(db, 'users', user.uid), { nextGoalBannerDismissedForYear: nextYr });
+    } catch (err) { console.error('[Profile] keep goal:', err); }
+  };
+
+  const handleSnoozeGoalBanner = async () => {
+    if (!user) return;
+    const now = new Date();
+    const nextYr = now.getMonth() === 11 ? now.getFullYear() + 1 : now.getFullYear();
+    const newCount = (bannerMeta.snoozeCount ?? 0) + 1;
+    const snoozeUntil = newCount >= 3 ? 0 : Date.now() + 3 * 24 * 60 * 60 * 1000;
+    const update = { nextGoalSnoozeUntil: snoozeUntil, nextGoalSnoozeCount: newCount };
+    if (newCount >= 3) update.nextGoalBannerDismissedForYear = nextYr;
+    try { await updateDoc(doc(db, 'users', user.uid), update); }
+    catch (err) { console.error('[Profile] snooze banner:', err); }
+    // Optimistic update — user doc subscription will confirm
+    setBannerMeta(prev => ({
+      ...prev,
+      snoozeUntil,
+      snoozeCount: newCount,
+      dismissedForYear: newCount >= 3 ? nextYr : prev.dismissedForYear,
+    }));
   };
 
   const handleRemoveBook = async (id) => {
@@ -1028,7 +1081,22 @@ export default function Profile({ onBack, onShowLibrary, onShowTrips, selectedSt
 
       {/* ── Reading Quest widget ── */}
       {user && (() => {
-        const thisYear = new Date().getFullYear();
+        const now        = new Date();
+        const thisYear   = now.getFullYear();
+        const month      = now.getMonth();
+        const day        = now.getDate();
+        const nextYear   = month === 11 ? thisYear + 1 : thisYear;
+        // Dec 18 → Jan 15 banner window
+        const inBannerWindow = (month === 11 && day >= 18) || (month === 0 && day <= 15);
+        // Save to 'next' in December or when rollover hasn't happened yet; 'current' in January post-rollover
+        const bannerSavesTo = (month === 11 || (readingGoal?.year ?? thisYear) < thisYear) ? 'next' : 'current';
+        const isSnoozed  = Date.now() < (bannerMeta.snoozeUntil ?? 0);
+        const showBanner = inBannerWindow
+          && readingGoal != null
+          && !nextGoal
+          && bannerMeta.dismissedForYear !== nextYear
+          && !isSnoozed;
+
         const questBooks = readingStats.questBooksRead ?? 0;
         const stats = readingGoal ? computeQuestStats(questBooks, readingGoal.goal) : null;
 
@@ -1107,7 +1175,7 @@ export default function Profile({ onBack, onShowLibrary, onShowTrips, selectedSt
                 {/* Action buttons */}
                 <div style={{ display: 'flex', gap: '8px' }}>
                   <button
-                    onClick={() => setShowGoalModal(true)}
+                    onClick={() => { setGoalModalMode('current'); setShowGoalModal(true); }}
                     className="font-bungee text-[10px] flex-1 py-2 rounded-lg transition-all"
                     style={{ border: '1px solid rgba(192,192,192,0.25)', color: 'rgba(192,192,192,0.6)', background: 'transparent', letterSpacing: '0.06em', cursor: 'pointer' }}
                     onMouseEnter={e => { e.currentTarget.style.borderColor = 'rgba(192,192,192,0.5)'; e.currentTarget.style.color = '#F5F5DC'; }}
@@ -1139,6 +1207,99 @@ export default function Profile({ onBack, onShowLibrary, onShowTrips, selectedSt
               >
                 View Past Quests
               </button>
+            )}
+
+            {/* Next-year goal display */}
+            {nextGoal && (
+              <div style={{ marginTop: 12, padding: '10px 12px', borderRadius: 10,
+                background: 'rgba(240,58,142,0.07)', border: '1px solid rgba(240,58,142,0.3)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <p className="font-special-elite text-xs"
+                    style={{ color: 'rgba(245,245,220,0.75)', margin: 0 }}>
+                    <span className="font-bungee" style={{ color: '#F03A8E', fontSize: 11 }}>
+                      {nextGoal.year} goal:
+                    </span>{' '}
+                    {nextGoal.goal} books — starts Jan 1
+                  </p>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <button
+                      onClick={() => { setGoalModalMode('next'); setShowGoalModal(true); }}
+                      className="font-bungee text-[9px]"
+                      style={{ background: 'transparent', border: '1px solid rgba(240,58,142,0.4)',
+                        borderRadius: 6, padding: '3px 8px', color: 'rgba(240,58,142,0.8)', cursor: 'pointer' }}
+                    >EDIT</button>
+                    <button
+                      onClick={() => clearNextYearGoal(user.uid)}
+                      className="font-bungee text-[9px]"
+                      style={{ background: 'transparent', border: '1px solid rgba(192,192,192,0.2)',
+                        borderRadius: 6, padding: '3px 8px', color: 'rgba(192,192,192,0.4)', cursor: 'pointer' }}
+                    >CLEAR</button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* New-year goal banner */}
+            {showBanner && (
+              <div style={{ marginTop: 12, padding: '12px 14px', borderRadius: 10,
+                background: 'rgba(245,129,40,0.07)', border: '1px solid rgba(245,129,40,0.35)' }}>
+                {month === 11 ? (
+                  <>
+                    <p className="font-special-elite text-xs mb-2"
+                      style={{ color: 'rgba(245,245,220,0.8)', lineHeight: 1.5, margin: '0 0 10px' }}>
+                      New year coming. Your goal of{' '}
+                      <span style={{ color: '#F58128', fontWeight: 'bold' }}>{readingGoal.goal} books</span>{' '}
+                      carries over. Keep it or change it for {nextYear}?
+                    </p>
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      <button onClick={handleKeepGoal}
+                        className="font-bungee text-[10px]"
+                        style={{ flex: 1, padding: '7px 10px', borderRadius: 8, cursor: 'pointer',
+                          background: 'rgba(245,129,40,0.15)', border: '1.5px solid #F58128',
+                          color: '#F58128', letterSpacing: '.05em' }}>
+                        Keep it
+                      </button>
+                      <button onClick={() => { setGoalModalMode(bannerSavesTo); setShowGoalModal(true); }}
+                        className="font-bungee text-[10px]"
+                        style={{ flex: 1, padding: '7px 10px', borderRadius: 8, cursor: 'pointer',
+                          background: '#F58128', border: '1.5px solid #F58128',
+                          color: '#1A1B2E', letterSpacing: '.05em' }}>
+                        Change it
+                      </button>
+                      <button onClick={handleSnoozeGoalBanner}
+                        className="font-special-elite text-[10px] w-full"
+                        style={{ padding: '5px 10px', borderRadius: 8, cursor: 'pointer',
+                          background: 'transparent', border: 'none',
+                          color: 'rgba(192,192,192,0.4)', marginTop: 2 }}>
+                        Remind me later
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <p className="font-special-elite text-xs mb-2"
+                      style={{ color: 'rgba(245,245,220,0.8)', lineHeight: 1.5, margin: '0 0 10px' }}>
+                      Set your {nextYear} reading goal — you can always update it later.
+                    </p>
+                    <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                      <button onClick={() => { setGoalModalMode(bannerSavesTo); setShowGoalModal(true); }}
+                        className="font-bungee text-[10px]"
+                        style={{ flex: 1, padding: '7px 10px', borderRadius: 8, cursor: 'pointer',
+                          background: '#F58128', border: '1.5px solid #F58128',
+                          color: '#1A1B2E', letterSpacing: '.05em' }}>
+                        Set {nextYear} goal
+                      </button>
+                      <button onClick={handleSnoozeGoalBanner}
+                        className="font-special-elite text-[10px]"
+                        style={{ padding: '5px 10px', borderRadius: 8, cursor: 'pointer',
+                          background: 'transparent', border: 'none',
+                          color: 'rgba(192,192,192,0.4)' }}>
+                        Maybe later
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
             )}
           </div>
         );
@@ -1381,8 +1542,11 @@ export default function Profile({ onBack, onShowLibrary, onShowTrips, selectedSt
       {/* Reading Quest goal modal */}
       {showGoalModal && (
         <GoalModal
-          currentGoal={readingGoal?.goal ?? null}
+          currentGoal={goalModalMode === 'next' ? (nextGoal?.goal ?? null) : (readingGoal?.goal ?? null)}
           booksRead={readingStats.questBooksRead ?? 0}
+          targetYear={goalModalMode === 'next'
+            ? (new Date().getMonth() === 11 ? new Date().getFullYear() + 1 : new Date().getFullYear())
+            : new Date().getFullYear()}
           onSave={handleSaveGoal}
           onClose={() => { setShowGoalModal(false); setGoalSaveError(''); }}
           errorMsg={goalSaveError}

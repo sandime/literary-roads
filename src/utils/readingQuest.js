@@ -1,6 +1,7 @@
 import { db } from '../config/firebase';
 import {
-  doc, setDoc, updateDoc, getDocs, onSnapshot, serverTimestamp, collection,
+  doc, getDoc, setDoc, updateDoc, deleteDoc, getDocs,
+  onSnapshot, serverTimestamp, collection, runTransaction,
 } from 'firebase/firestore';
 
 export const QUEST_PRESETS = [
@@ -39,13 +40,22 @@ export function computeQuestStats(booksReadThisYear, goal) {
 }
 
 // ── Firestore CRUD ────────────────────────────────────────────────────────────
-const goalRef = (userId) => doc(db, 'users', userId, 'readingGoals', 'current');
+const goalRef     = (userId) => doc(db, 'users', userId, 'readingGoals', 'current');
+const nextGoalRef = (userId) => doc(db, 'users', userId, 'readingGoals', 'next');
 
 export function subscribeToReadingGoal(userId, callback) {
   return onSnapshot(
     goalRef(userId),
     snap => callback(snap.exists() ? snap.data() : null),
     err => console.error('[readingQuest] goal:', err),
+  );
+}
+
+export function subscribeToNextGoal(userId, callback) {
+  return onSnapshot(
+    nextGoalRef(userId),
+    snap => callback(snap.exists() ? snap.data() : null),
+    err => console.error('[readingQuest] nextGoal:', err),
   );
 }
 
@@ -61,21 +71,60 @@ export async function updateReadingGoalValue(userId, goal) {
   await updateDoc(goalRef(userId), { goal });
 }
 
-// Archive last year's progress then create the new year's goal (same goal value).
-export async function archiveAndResetYear(userId, oldYear, oldGoal, booksReadLastYear) {
-  const pct = Math.round((booksReadLastYear / oldGoal) * 100);
-  await setDoc(doc(db, 'users', userId, 'readingQuestHistory', String(oldYear)), {
-    year:            oldYear,
-    goal:            oldGoal,
-    booksRead:       booksReadLastYear,
-    percentComplete: pct,
-    completed:       booksReadLastYear >= oldGoal,
-    archivedAt:      serverTimestamp(),
-  });
+// Upsert current goal — works whether the doc exists or not.
+export async function setCurrentGoal(userId, goal) {
   await setDoc(goalRef(userId), {
-    goal:      oldGoal,
+    goal,
     year:      new Date().getFullYear(),
     startedAt: serverTimestamp(),
+  });
+}
+
+export async function setNextYearGoal(userId, goal) {
+  const nextYear = new Date().getFullYear() + 1;
+  await setDoc(nextGoalRef(userId), { goal, year: nextYear, setAt: serverTimestamp() });
+}
+
+export async function clearNextYearGoal(userId) {
+  await deleteDoc(nextGoalRef(userId));
+}
+
+// Safe year rollover: archives the old year, adopts readingGoals/next if it exists
+// (else carries over the same goal), then deletes next.
+// Uses a transaction with an internal year re-check so it is safe to call from both
+// App.jsx (on login) and Profile.jsx (on first goal snapshot) without double-archiving.
+export async function rolloverYear(userId) {
+  const thisYear = new Date().getFullYear();
+
+  // Quick pre-check to skip the transaction cost when nothing needs doing.
+  const currentSnap = await getDoc(goalRef(userId));
+  if (!currentSnap.exists() || currentSnap.data().year >= thisYear) return;
+
+  const booksRead = await countBooksForYear(userId, currentSnap.data().year);
+
+  await runTransaction(db, async (tx) => {
+    const current = await tx.get(goalRef(userId));
+    if (!current.exists() || current.data().year >= thisYear) return; // already done
+
+    const data     = current.data();
+    const nextSnap = await tx.get(nextGoalRef(userId));
+    const nextData = nextSnap.exists() ? nextSnap.data() : null;
+    const pct      = data.goal > 0 ? Math.round((booksRead / data.goal) * 100) : 0;
+
+    tx.set(doc(db, 'users', userId, 'readingQuestHistory', String(data.year)), {
+      year:            data.year,
+      goal:            data.goal,
+      booksRead,
+      percentComplete: pct,
+      completed:       booksRead >= data.goal,
+      archivedAt:      serverTimestamp(),
+    });
+    tx.set(goalRef(userId), {
+      goal:      nextData?.goal ?? data.goal,
+      year:      thisYear,
+      startedAt: serverTimestamp(),
+    });
+    if (nextData) tx.delete(nextGoalRef(userId));
   });
 }
 

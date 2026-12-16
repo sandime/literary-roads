@@ -5,6 +5,7 @@ import { computeYearInReview } from '../utils/yearInReview';
 import { getYirYear, readYirSnapshot, writeYirSnapshot } from '../utils/yirWindow';
 import { ADMIN_UID } from '../utils/newsletterAdmin';
 import { CAR_TYPES } from '../utils/carCheckIns';
+import { QUEST_PRESETS, setNextYearGoal, setCurrentGoal } from '../utils/readingQuest';
 
 // ── Palette ───────────────────────────────────────────────────────────────────
 const C = { bg:'#0d1124', cyan:'#4DE3DA', pink:'#F03A8E', orange:'#F58128', cream:'#F5EBD6' };
@@ -629,9 +630,29 @@ function SwapMeetsCard({ data }) {
 }
 
 function ClosingCard({ data, onClose }) {
-  const { year, opening } = data;
-  const avatarSrc = opening.avatarId
+  const { user } = useAuth();
+  const { year, opening, closing } = data;
+  const nextYear    = year + 1;
+  const isPostRollover = new Date().getFullYear() > year;
+  const avatarSrc   = opening.avatarId
     ? `${import.meta.env.BASE_URL}images/avatars/${opening.avatarId}.png` : null;
+
+  const [goalSet, setGoalSet]   = useState(closing.nextYearGoal ?? null);
+  const [saving,  setSaving]    = useState(false);
+  const [chosen,  setChosen]    = useState(null);
+
+  const handleSetGoal = async (val) => {
+    if (!user || saving) return;
+    setSaving(true);
+    try {
+      if (isPostRollover) await setCurrentGoal(user.uid, val);
+      else                await setNextYearGoal(user.uid, val);
+      setGoalSet(val);
+      setChosen(null);
+    } catch (e) { console.error('[YiR closing] set goal:', e); }
+    setSaving(false);
+  };
+
   return (
     <>
       <div style={{ flex:1, display:'flex', flexDirection:'column',
@@ -640,21 +661,57 @@ function ClosingCard({ data, onClose }) {
           style={{ width:150, height:150, objectFit:'contain', borderRadius:26,
             boxShadow:'0 0 30px rgba(240,58,142,.35)' }}/>
         <p style={big(36)}>That's your {year}.</p>
-        <p style={txt()}>See you on the road in {year+1}. The coffee's hot.</p>
+        <p style={txt()}>See you on the road in {nextYear}. The coffee's hot.</p>
         {avatarSrc && (
           <img src={avatarSrc} alt={opening.displayName}
             style={{ width:64, height:64, borderRadius:16,
               border:`2px solid ${C.pink}`, objectFit:'cover' }}/>
         )}
       </div>
-      <div style={{ display:'flex', flexDirection:'column', gap:12 }}>
-        <button onClick={onClose}
-          style={{ fontFamily:D, fontSize:14, letterSpacing:'.05em', padding:'14px 18px',
-            borderRadius:10, background:C.cyan, color:C.bg, border:'none', cursor:'pointer',
-            boxShadow:'0 0 14px rgba(77,227,218,.5)' }}>
-          CLOSE
-        </button>
+
+      {/* Next-year goal section */}
+      <div style={{ ...bx(C.orange), textAlign:'center' }}>
+        {goalSet ? (
+          <p style={{ ...lbl(C.orange), margin:0 }}>
+            Your {nextYear} goal: {goalSet} books
+          </p>
+        ) : (
+          <>
+            <p style={{ ...lbl(C.orange), marginBottom:10 }}>
+              Set a {nextYear} reading goal?
+            </p>
+            <div style={{ display:'flex', gap:6, justifyContent:'center', flexWrap:'wrap' }}>
+              {QUEST_PRESETS.map(p => (
+                <button key={p.value}
+                  onClick={() => setChosen(p.value === chosen ? null : p.value)}
+                  style={{ fontFamily:D, fontSize:11, letterSpacing:'.05em',
+                    padding:'6px 12px', borderRadius:8, cursor:'pointer',
+                    border:`1.5px solid ${chosen===p.value ? C.orange : 'rgba(245,129,40,.35)'}`,
+                    background: chosen===p.value ? 'rgba(245,129,40,.18)' : 'transparent',
+                    color: chosen===p.value ? C.orange : MUT }}>
+                  {p.value}
+                </button>
+              ))}
+            </div>
+            {chosen && (
+              <button onClick={() => handleSetGoal(chosen)} disabled={saving}
+                style={{ fontFamily:D, fontSize:12, letterSpacing:'.06em', marginTop:10,
+                  padding:'8px 20px', borderRadius:8, cursor:'pointer',
+                  background:C.orange, color:C.bg, border:'none',
+                  boxShadow:'0 0 12px rgba(245,129,40,.5)' }}>
+                {saving ? 'Saving…' : `Set ${nextYear} goal`}
+              </button>
+            )}
+          </>
+        )}
       </div>
+
+      <button onClick={onClose}
+        style={{ fontFamily:D, fontSize:14, letterSpacing:'.05em', padding:'14px 18px',
+          borderRadius:10, background:C.cyan, color:C.bg, border:'none', cursor:'pointer',
+          boxShadow:'0 0 14px rgba(77,227,218,.5)' }}>
+        CLOSE
+      </button>
     </>
   );
 }

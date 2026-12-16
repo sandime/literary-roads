@@ -34,6 +34,7 @@ import LibraryFinderScreen from './screens/LibraryFinderScreen';
 import SalonScreen from './screens/SalonScreen';
 import YearInReview from './screens/YearInReview';
 import Goodies from './screens/Goodies';
+import { rolloverYear } from './utils/readingQuest';
 import './App.css';
 
 // window flags: survive HMR module re-evaluation (unlike module-level lets) but reset on
@@ -124,6 +125,15 @@ function AppInner() {
     getDoc(doc(db, 'users', user.uid)).then(snap => {
       if (!snap.exists() || !snap.data().acceptedEthics) setShowEthicsModal(true);
     }).catch(() => {});
+  }, [user]);
+
+  // Year rollover — fires once per uid per session so Profile's backup check is safe too
+  useEffect(() => {
+    if (!user) return;
+    const flag = `__lrRollover_${user.uid}`;
+    if (window[flag]) return;
+    window[flag] = true;
+    rolloverYear(user.uid).catch(err => console.error('[App] rollover:', err));
   }, [user]);
 
   // Populate routeStateRef synchronously during render so MasterMap's mount effect sees
