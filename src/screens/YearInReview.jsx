@@ -880,17 +880,35 @@ export default function YearInReview({ onBack }) {
           )}
         </div>
 
-        {/* Tap zones */}
+        {/* Tap zones with faint chevrons */}
         {!loading && !errorMsg && total>1 && (
           <>
             <button onClick={prev} aria-label="Previous card" disabled={cardIdx===0}
               style={{ position:'absolute', top:40, left:0, bottom:0, width:'33%',
-                background:'transparent', border:'none',
-                cursor: cardIdx===0 ? 'default' : 'pointer', zIndex:5 }}/>
+                background:'transparent', border:'none', display:'flex',
+                alignItems:'center', justifyContent:'flex-start', paddingLeft:10,
+                cursor: cardIdx===0 ? 'default' : 'pointer', zIndex:5 }}>
+              {cardIdx > 0 && (
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"
+                  style={{ opacity:0.3 }}>
+                  <polyline points="15 18 9 12 15 6" stroke={C.cyan} strokeWidth="2.5"
+                    strokeLinecap="round" strokeLinejoin="round"/>
+                </svg>
+              )}
+            </button>
             <button onClick={next} aria-label="Next card" disabled={cardIdx===total-1}
               style={{ position:'absolute', top:40, right:0, bottom:0, width:'33%',
-                background:'transparent', border:'none',
-                cursor: cardIdx===total-1 ? 'default' : 'pointer', zIndex:5 }}/>
+                background:'transparent', border:'none', display:'flex',
+                alignItems:'center', justifyContent:'flex-end', paddingRight:10,
+                cursor: cardIdx===total-1 ? 'default' : 'pointer', zIndex:5 }}>
+              {cardIdx < total-1 && (
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"
+                  style={{ opacity:0.3 }}>
+                  <polyline points="9 18 15 12 9 6" stroke={C.cyan} strokeWidth="2.5"
+                    strokeLinecap="round" strokeLinejoin="round"/>
+                </svg>
+              )}
+            </button>
           </>
         )}
       </div>
