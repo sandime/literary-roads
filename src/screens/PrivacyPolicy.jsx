@@ -83,6 +83,7 @@ const SECTIONS = [
       'Your personal travel stats',
       'Your check-in history',
       'Your Year in Review snapshot',
+          'Share images you generate stay entirely on your device — no image data is uploaded to our servers',
     ],
     controls: 'You can delete your guestbook posts, tale contributions, and shared routes at any time. You can delete your entire account and all associated data from your profile.',
   },

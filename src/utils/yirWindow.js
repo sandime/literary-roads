@@ -1,6 +1,6 @@
 import { ADMIN_UID } from './newsletterAdmin';
 import { db } from '../config/firebase';
-import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { doc, getDoc, setDoc, collection, getDocs } from 'firebase/firestore';
 
 function windowYear(now) {
   const m = now.getMonth(), d = now.getDate();
@@ -40,4 +40,17 @@ export async function writeYirSnapshot(uid, year, data) {
     version: 1,
     savedAt: new Date().toISOString(),
   });
+}
+
+export async function listYirYears(uid) {
+  try {
+    const snap = await getDocs(collection(db, 'users', uid, 'yearInReview'));
+    return snap.docs
+      .map(d => ({ year: Number(d.id), logged: d.data().books?.logged ?? 0 }))
+      .filter(r => !isNaN(r.year) && r.year > 2000)
+      .sort((a, b) => b.year - a.year);
+  } catch (e) {
+    console.warn('[YiR] listYirYears:', e.message);
+    return [];
+  }
 }

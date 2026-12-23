@@ -309,6 +309,7 @@ export async function computeYearInReview(uid, year) {
     stateList:      [...authorStateSet].sort(),
     addedToLibrary: authors.filter(a => a.addedToLibrary).length,
     topAuthors:     sortedAuthors.slice(0, 3).map(a => ({ name: a.name || '', state: a.state || '' })).filter(a => a.name),
+    allAuthors:     sortedAuthors.map(a => ({ name: a.name || '', state: a.state || '' })).filter(a => a.name),
   };
 
   // ── Card 9: salon ──────────────────────────────────────────────────────────
@@ -340,12 +341,14 @@ export async function computeYearInReview(uid, year) {
     if (city) cityFreq[city] = (cityFreq[city] ?? 0) + 1;
   });
 
-  const topPlaces     = topN(placeFreq, 3);
-  const checkInsCard  = {
+  const allPlaces    = Object.entries(placeFreq).sort(([,a],[,b]) => b - a).map(([key,count]) => ({ key, count }));
+  const topPlaces    = allPlaces.slice(0, 3);
+  const checkInsCard = {
     totalParkings:    checkIns.length,
     distinctSpots:    distinctIds.size,
     byType:           placeTypeMap,
     topPlaces,
+    allPlaces,
     mostVisitedPlace: topPlaces[0]?.key   ?? null,
     mostVisitedCount: topPlaces[0]?.count ?? 0,
     mostCommonType:   topEntry(placeTypeMap),
@@ -380,8 +383,17 @@ export async function computeYearInReview(uid, year) {
     }
   });
   const routesCard = {
-    planned: routes.length,
-    biggest: biggestStops >= 0 ? biggest : null,
+    planned:   routes.length,
+    biggest:   biggestStops >= 0 ? biggest : null,
+    allRoutes: routes.map(r => ({
+      routeName:      stripCountry(r.routeName ?? ''),
+      startCity:      stripCountry(r.startCity ?? ''),
+      endCity:        stripCountry(r.endCity   ?? ''),
+      stopCount:      (r.bookstoreCount ?? 0) + (r.cafeCount ?? 0) + (r.landmarkCount ?? 0),
+      bookstoreCount: r.bookstoreCount ?? 0,
+      cafeCount:      r.cafeCount      ?? 0,
+      landmarkCount:  r.landmarkCount  ?? 0,
+    })),
   };
 
   // ── Card 13: community ─────────────────────────────────────────────────────

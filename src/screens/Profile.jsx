@@ -12,7 +12,7 @@ import { deleteAccount } from '../utils/deleteAccount';
 import { BackArrowIcon } from '../components/Icons';
 import SalonProfileCard from '../components/salon/SalonProfileCard';
 import { subscribeToActiveSalon, subscribeToEnrollment } from '../utils/salon';
-import { isYirOpen } from '../utils/yirWindow';
+import { isYirOpen, listYirYears, getYirYear } from '../utils/yirWindow';
 import {
   QUEST_PRESETS,
   computeQuestStats,
@@ -649,6 +649,7 @@ export default function Profile({ onBack, onShowLibrary, onShowTrips, selectedSt
   const [showQuestHistory, setShowQuestHistory] = useState(false);
   const [questHistory, setQuestHistory]     = useState([]);
   const [bannerMeta, setBannerMeta]         = useState({ snoozeUntil: 0, snoozeCount: 0, dismissedForYear: null });
+  const [yirYears, setYirYears]             = useState(null); // null = not yet loaded
   const yearResetDoneRef = useRef(false);
 
   // Real-time sync: onSnapshot fires immediately on mount and on any cross-device change
@@ -743,6 +744,12 @@ export default function Profile({ onBack, onShowLibrary, onShowTrips, selectedSt
   useEffect(() => {
     if (!user) return;
     return subscribeToQuestHistory(user.uid, setQuestHistory);
+  }, [user]);
+
+  // Year in Review past years
+  useEffect(() => {
+    if (!user) return;
+    listYirYears(user.uid).then(setYirYears);
   }, [user]);
 
   const saveBooks = async (books) => {
@@ -1339,6 +1346,53 @@ export default function Profile({ onBack, onShowLibrary, onShowTrips, selectedSt
           </button>
         </div>
       )}
+
+      {/* ── Past Years in Review ── */}
+      {user && (() => {
+        if (yirYears === null) return null; // still loading
+        const now = new Date();
+        const yirYear = getYirYear(user.uid, now);
+        // During window: include current year at top even if no snapshot yet
+        let display = [...yirYears];
+        if (yirYear != null && !display.some(y => y.year === yirYear)) {
+          display = [{ year: yirYear, logged: null }, ...display];
+        }
+        if (display.length === 0) return null;
+        return (
+          <div className="w-full max-w-lg rounded-xl p-4 mb-5"
+            style={{ background: '#1E1F33', border: '1px solid rgba(77,227,218,0.2)' }}>
+            <h2 className="font-bungee text-xs mb-3"
+              style={{ color: '#4DE3DA', letterSpacing: '0.07em', textShadow: '0 0 8px rgba(77,227,218,0.4)' }}>
+              YOUR YEARS IN REVIEW
+            </h2>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              {display.map(({ year, logged }) => (
+                <button
+                  key={year}
+                  onClick={() => { window.location.hash = logged != null ? `#/year-in-review?year=${year}` : '#/year-in-review'; }}
+                  style={{
+                    display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                    padding: '10px 12px', borderRadius: 10, cursor: 'pointer',
+                    background: 'rgba(255,255,255,0.03)',
+                    border: '1px solid rgba(77,227,218,0.15)',
+                    width: '100%', textAlign: 'left',
+                    transition: 'border-color 0.15s, background 0.15s',
+                  }}
+                  onMouseEnter={e => { e.currentTarget.style.borderColor = 'rgba(77,227,218,0.4)'; e.currentTarget.style.background = 'rgba(77,227,218,0.06)'; }}
+                  onMouseLeave={e => { e.currentTarget.style.borderColor = 'rgba(77,227,218,0.15)'; e.currentTarget.style.background = 'rgba(255,255,255,0.03)'; }}
+                >
+                  <span className="font-bungee" style={{ fontSize: 13, color: '#4DE3DA', letterSpacing: '0.04em' }}>
+                    {year}
+                  </span>
+                  <span className="font-special-elite" style={{ fontSize: 12, color: 'rgba(200,216,216,0.55)' }}>
+                    {logged != null ? `${logged} book${logged !== 1 ? 's' : ''} read` : 'Open to explore →'}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* ── Favorite Books ── (above stops so it's always visible on mobile) */}
       <div className="w-full max-w-lg rounded-xl p-5 mb-5" style={{ background: '#1E1F33', border: '1px solid #2A2B45' }}>

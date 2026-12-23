@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { computeYearInReview } from '../utils/yearInReview';
 import { getYirYear, readYirSnapshot, writeYirSnapshot } from '../utils/yirWindow';
@@ -629,7 +629,328 @@ function SwapMeetsCard({ data }) {
   );
 }
 
-function ClosingCard({ data, onClose }) {
+// ── Canvas helper ─────────────────────────────────────────────────────────────
+function roundedRect(ctx, x, y, w, h, r) {
+  if (r > w / 2) r = w / 2;
+  if (r > h / 2) r = h / 2;
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.arcTo(x + w, y, x + w, y + r, r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.arcTo(x + w, y + h, x + w - r, y + h, r);
+  ctx.lineTo(x + r, y + h);
+  ctx.arcTo(x, y + h, x, y + h - r, r);
+  ctx.lineTo(x, y + r);
+  ctx.arcTo(x, y, x + r, y, r);
+  ctx.closePath();
+}
+
+function loadImage(src) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = reject;
+    img.src = src;
+  });
+}
+
+// ── Share image preview ───────────────────────────────────────────────────────
+function YirSharePreview({ data, onClose }) {
+  const { year, opening, books, vibes, checkIns, states, authors } = data;
+  const [includeName, setIncludeName] = useState(false);
+  const [genState, setGenState]       = useState('generating'); // 'generating'|'ready'|'error'
+  const [previewUrl, setPreviewUrl]   = useState(null);
+  const generating = useRef(false);
+
+  const generate = useCallback(async (withName) => {
+    if (generating.current) return;
+    generating.current = true;
+    setGenState('generating');
+    setPreviewUrl(null);
+    try {
+      await Promise.allSettled([
+        document.fonts.load('bold 72px Bungee'),
+        document.fonts.load('36px "Special Elite"'),
+      ]);
+
+      const canvas = document.createElement('canvas');
+      canvas.width  = 1080;
+      canvas.height = 1920;
+      const ctx = canvas.getContext('2d');
+
+      // Background
+      ctx.fillStyle = '#0d1124';
+      ctx.fillRect(0, 0, 1080, 1920);
+      const g1 = ctx.createRadialGradient(180, 1800, 0, 180, 1800, 700);
+      g1.addColorStop(0, 'rgba(77,227,218,.22)');
+      g1.addColorStop(1, 'transparent');
+      ctx.fillStyle = g1;
+      ctx.fillRect(0, 0, 1080, 1920);
+      const g2 = ctx.createRadialGradient(920, 350, 0, 920, 350, 500);
+      g2.addColorStop(0, 'rgba(240,58,142,.18)');
+      g2.addColorStop(1, 'transparent');
+      ctx.fillStyle = g2;
+      ctx.fillRect(0, 0, 1080, 1920);
+
+      // Logo
+      const logoSrc = `${import.meta.env.BASE_URL}images/logo-196.png`;
+      try {
+        const logoImg = await loadImage(logoSrc);
+        ctx.save();
+        roundedRect(ctx, (1080-200)/2, 110, 200, 200, 36);
+        ctx.clip();
+        ctx.drawImage(logoImg, (1080-200)/2, 110, 200, 200);
+        ctx.restore();
+        // subtle glow ring
+        roundedRect(ctx, (1080-200)/2, 110, 200, 200, 36);
+        ctx.strokeStyle = 'rgba(77,227,218,.35)';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+      } catch {}
+
+      // "LITERARY ROADS"
+      ctx.font = 'bold 30px Bungee';
+      ctx.fillStyle = C.cream;
+      ctx.textAlign = 'center';
+      ctx.fillText('LITERARY ROADS', 540, 362);
+
+      // Year number
+      ctx.font = 'bold 108px Bungee';
+      ctx.fillStyle = C.cyan;
+      ctx.shadowBlur = 32;
+      ctx.shadowColor = 'rgba(77,227,218,.5)';
+      ctx.fillText(String(year), 540, 500);
+      ctx.shadowBlur = 0;
+
+      // "IN REVIEW"
+      ctx.font = 'bold 32px Bungee';
+      ctx.fillStyle = 'rgba(245,235,214,.5)';
+      ctx.fillText('IN REVIEW', 540, 548);
+
+      // Divider
+      ctx.beginPath();
+      ctx.moveTo(200, 582);
+      ctx.lineTo(880, 582);
+      ctx.strokeStyle = 'rgba(77,227,218,.25)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      // Avatar
+      let curY = 600;
+      if (opening.avatarId) {
+        try {
+          const avatarSrc = `${import.meta.env.BASE_URL}images/avatars/${opening.avatarId}.png`;
+          const avatarImg = await loadImage(avatarSrc);
+          const ax = 540, ay = curY + 60, r = 60;
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(ax, ay, r, 0, Math.PI * 2);
+          ctx.clip();
+          ctx.drawImage(avatarImg, ax - r, ay - r, r * 2, r * 2);
+          ctx.restore();
+          ctx.beginPath();
+          ctx.arc(ax, ay, r, 0, Math.PI * 2);
+          ctx.strokeStyle = C.cyan;
+          ctx.lineWidth = 3;
+          ctx.stroke();
+          curY += 148;
+        } catch { curY += 20; }
+      }
+
+      if (withName && opening.displayName) {
+        ctx.font = '34px "Special Elite"';
+        ctx.fillStyle = C.cream;
+        ctx.textAlign = 'center';
+        ctx.shadowBlur = 0;
+        ctx.fillText(opening.displayName, 540, curY);
+        curY += 55;
+      }
+
+      // Stat boxes
+      const statsY = curY + 25;
+      const bW = 455, bH = 215, gap = 60, margin = (1080 - bW * 2 - gap) / 2;
+      const col1 = margin, col2 = margin + bW + gap;
+
+      const statBoxes = [
+        { n: String(books.logged), lbl: 'Books Read', color: C.cyan },
+        books.goal != null
+          ? { n: books.completed ? 'DONE' : `${books.percentComplete ?? 0}%`, lbl: books.completed ? 'Goal Done' : `of ${books.goal}`, color: C.orange }
+          : { n: String(authors.discovered ?? 0), lbl: 'Authors', color: C.orange },
+        { n: String(checkIns.totalParkings ?? 0), lbl: 'Spots', color: C.pink },
+        { n: String(states.count ?? 0), lbl: 'States', color: C.cream },
+      ];
+
+      const drawStatBox = (x, y, { n, lbl: label, color }) => {
+        roundedRect(ctx, x, y, bW, bH, 18);
+        ctx.fillStyle = `${color}18`;
+        ctx.fill();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.font = 'bold 78px Bungee';
+        ctx.fillStyle = color;
+        ctx.shadowBlur = 20;
+        ctx.shadowColor = `${color}80`;
+        ctx.textAlign = 'center';
+        ctx.fillText(n, x + bW / 2, y + 100);
+        ctx.shadowBlur = 0;
+        ctx.font = '28px "Special Elite"';
+        ctx.fillStyle = MUT;
+        ctx.textAlign = 'center';
+        ctx.fillText(label, x + bW / 2, y + 162);
+      };
+
+      drawStatBox(col1, statsY,         statBoxes[0]);
+      drawStatBox(col2, statsY,         statBoxes[1]);
+      drawStatBox(col1, statsY + bH + 30, statBoxes[2]);
+      drawStatBox(col2, statsY + bH + 30, statBoxes[3]);
+
+      // Vibe tags
+      const tags    = vibes?.top3Tags ?? [];
+      const tagsY   = statsY + bH * 2 + 30 + 50;
+      if (tags.length > 0) {
+        const TAG_BG = [C.cyan, C.cream, C.orange];
+        ctx.font = 'bold 26px Bungee';
+        const widths = tags.map(t => ctx.measureText(t.key.toUpperCase()).width + 50);
+        const totalW = widths.reduce((a, b) => a + b, 0) + (tags.length - 1) * 18;
+        let tx = (1080 - totalW) / 2;
+        tags.forEach((t, i) => {
+          const tw = widths[i], th = 56;
+          roundedRect(ctx, tx, tagsY, tw, th, 28);
+          ctx.fillStyle = TAG_BG[i % 3];
+          ctx.fill();
+          ctx.font = 'bold 26px Bungee';
+          ctx.fillStyle = '#0d1124';
+          ctx.textAlign = 'center';
+          ctx.fillText(t.key.toUpperCase(), tx + tw / 2, tagsY + 36);
+          tx += tw + 18;
+        });
+      }
+
+      // Tagline
+      const taglineY = tagsY + (tags.length > 0 ? 100 : 50);
+      ctx.font = '36px "Special Elite"';
+      ctx.fillStyle = 'rgba(245,235,214,.65)';
+      ctx.textAlign = 'center';
+      ctx.fillText(`Your ${year} on the road.`, 540, taglineY);
+
+      // Bottom
+      ctx.beginPath();
+      ctx.moveTo(200, 1770);
+      ctx.lineTo(880, 1770);
+      ctx.strokeStyle = 'rgba(77,227,218,.18)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      try {
+        const logoImg2 = await loadImage(logoSrc);
+        ctx.save();
+        roundedRect(ctx, (1080-50)/2, 1790, 50, 50, 10);
+        ctx.clip();
+        ctx.drawImage(logoImg2, (1080-50)/2, 1790, 50, 50);
+        ctx.restore();
+      } catch {}
+      ctx.font = '24px "Special Elite"';
+      ctx.fillStyle = 'rgba(200,216,216,.4)';
+      ctx.textAlign = 'center';
+      ctx.fillText('literary-roads.app', 540, 1872);
+
+      setPreviewUrl(canvas.toDataURL('image/png'));
+      setGenState('ready');
+    } catch (e) {
+      console.error('[YiR share]', e);
+      setGenState('error');
+    } finally {
+      generating.current = false;
+    }
+  }, [year, opening, books, vibes, checkIns, states, authors]);
+
+  useEffect(() => { generate(includeName); }, [includeName]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const handleShare = async () => {
+    if (!previewUrl) return;
+    try {
+      const res  = await fetch(previewUrl);
+      const blob = await res.blob();
+      const file = new File([blob], `literary-roads-${year}.png`, { type: 'image/png' });
+      const canShareFile = typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] });
+      if (navigator.share && canShareFile) {
+        await navigator.share({ files: [file], title: `My ${year} in books` });
+      } else {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `literary-roads-${year}.png`;
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 100);
+      }
+    } catch (e) {
+      if (e?.name !== 'AbortError') console.error('[YiR share]', e);
+    }
+  };
+
+  return (
+    <div style={{ position:'absolute', inset:0, zIndex:50, background:'rgba(13,17,36,.96)',
+      display:'flex', flexDirection:'column', alignItems:'center' }}>
+
+      {/* Header */}
+      <div style={{ width:'100%', maxWidth:390, display:'flex', alignItems:'center',
+        justifyContent:'space-between', padding:'14px 16px', flexShrink:0,
+        borderBottom:'1px solid rgba(77,227,218,.12)' }}>
+        <button onClick={onClose} style={{ background:'none', border:'none', cursor:'pointer',
+          fontFamily:D, fontSize:20, color:'rgba(255,255,255,.55)', padding:'0 4px', lineHeight:1 }}>
+          ←
+        </button>
+        <p style={lbl(C.cyan, 11)}>SHARE YOUR {year}</p>
+        <div style={{ width:28 }}/>
+      </div>
+
+      {/* Preview area */}
+      <div style={{ flex:1, overflowY:'auto', width:'100%', display:'flex',
+        flexDirection:'column', alignItems:'center', padding:'16px 20px' }}>
+        {genState === 'generating' && (
+          <div style={{ flex:1, display:'flex', alignItems:'center', justifyContent:'center' }}>
+            <p style={lbl(MUT)}>CREATING IMAGE…</p>
+          </div>
+        )}
+        {genState === 'error' && (
+          <p style={{ ...txt(), color:C.pink, textAlign:'center', marginTop:40 }}>
+            Could not generate image.
+          </p>
+        )}
+        {genState === 'ready' && previewUrl && (
+          <img src={previewUrl} alt="Share preview"
+            style={{ width:'100%', maxWidth:340, borderRadius:14,
+              boxShadow:'0 0 30px rgba(77,227,218,.2)', display:'block' }}/>
+        )}
+      </div>
+
+      {/* Controls */}
+      <div style={{ width:'100%', maxWidth:390, padding:'12px 20px 36px',
+        display:'flex', flexDirection:'column', gap:10, flexShrink:0 }}>
+        <label style={{ display:'flex', alignItems:'center', justifyContent:'space-between',
+          padding:'10px 14px', borderRadius:10, cursor:'pointer',
+          background:'rgba(255,255,255,.04)', border:'1px solid rgba(255,255,255,.1)' }}>
+          <span style={txt(14)}>Include my name</span>
+          <input type="checkbox" checked={includeName}
+            onChange={e => setIncludeName(e.target.checked)}
+            style={{ width:18, height:18, cursor:'pointer', accentColor:C.cyan }}/>
+        </label>
+        {genState === 'ready' && (
+          <button onClick={handleShare}
+            style={{ fontFamily:D, fontSize:14, letterSpacing:'.05em', padding:'14px',
+              borderRadius:10, background:C.cyan, color:C.bg, border:'none', cursor:'pointer',
+              boxShadow:'0 0 14px rgba(77,227,218,.45)' }}>
+            SHARE
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ClosingCard({ data, onClose, onShowSummary, onShowShare }) {
   const { user } = useAuth();
   const { year, opening, closing } = data;
   const nextYear    = year + 1;
@@ -706,12 +1027,33 @@ function ClosingCard({ data, onClose }) {
         )}
       </div>
 
-      <button onClick={onClose}
-        style={{ fontFamily:D, fontSize:14, letterSpacing:'.05em', padding:'14px 18px',
-          borderRadius:10, background:C.cyan, color:C.bg, border:'none', cursor:'pointer',
-          boxShadow:'0 0 14px rgba(77,227,218,.5)' }}>
-        CLOSE
-      </button>
+      {/* Action buttons */}
+      <div style={{ display:'flex', flexDirection:'column', gap:8, marginTop:4 }}>
+        <button onClick={onShowSummary}
+          style={{ fontFamily:D, fontSize:13, letterSpacing:'.06em', padding:'13px',
+            borderRadius:10, background:C.cyan, color:C.bg, border:'none', cursor:'pointer',
+            boxShadow:'0 0 14px rgba(77,227,218,.4)' }}>
+          SEE EVERYTHING
+        </button>
+        <button onClick={onShowShare}
+          style={{ fontFamily:D, fontSize:13, letterSpacing:'.06em', padding:'13px',
+            borderRadius:10, background:'transparent', color:C.cream,
+            border:`2px solid rgba(245,235,214,.5)`, cursor:'pointer' }}>
+          SHARE MY YEAR
+        </button>
+        <button onClick={onClose}
+          style={{ fontFamily:D, fontSize:13, letterSpacing:'.06em', padding:'13px',
+            borderRadius:10, background:'transparent', color:'rgba(200,216,216,.45)',
+            border:'1.5px solid rgba(200,216,216,.18)', cursor:'pointer' }}>
+          CLOSE
+        </button>
+        <button onClick={onClose}
+          style={{ background:'none', border:'none', cursor:'pointer',
+            fontFamily:'"Special Elite", Georgia, serif', fontSize:12,
+            color:'rgba(200,216,216,.3)', textDecoration:'underline', padding:'4px' }}>
+          Past years on your profile
+        </button>
+      </div>
     </>
   );
 }
@@ -749,16 +1091,20 @@ function QuietYearCard({ data, onClose }) {
 export default function YearInReview({ onBack }) {
   const { user } = useAuth();
   const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
   const [yirData, setYirData]   = useState(null);
   const [loading, setLoading]   = useState(true);
   const [errorMsg, setErrorMsg] = useState(null);
   const [cardIdx, setCardIdx]   = useState(0);
+  const [showShare, setShowShare] = useState(false);
   const touchStartX = useRef(null);
 
-  const isAdmin    = user?.uid === ADMIN_UID;
-  const yearOverride = isAdmin ? (Number(searchParams.get('year')) || null) : null;
-  const year       = yearOverride ?? getYirYear(user?.uid, new Date());
+  const isAdmin   = user?.uid === ADMIN_UID;
+  const yearParam = Number(searchParams.get('year')) || null;
+  const year      = yearParam ?? getYirYear(user?.uid, new Date());
   const forceWrite = isAdmin && searchParams.get('save') === '1';
+  // Non-admin users navigating with ?year= load their snapshot — never recompute.
+  const loadSnapshotOnly = !isAdmin && yearParam != null;
 
   const prefersReducedMotion = typeof window !== 'undefined'
     && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -778,6 +1124,12 @@ export default function YearInReview({ onBack }) {
     }
     const load = async () => {
       try {
+        if (loadSnapshotOnly) {
+          const snap = await readYirSnapshot(user.uid, year);
+          if (snap) setYirData(snap);
+          else setErrorMsg('no-snapshot');
+          return;
+        }
         if (isAdmin && !forceWrite) {
           const fresh = await computeYearInReview(user.uid, year);
           setYirData(fresh);
@@ -842,7 +1194,9 @@ export default function YearInReview({ onBack }) {
       case 'states':     return <StatesCard data={yirData}/>;
       case 'routes':     return <RoutesCard data={yirData}/>;
       case 'swapmeets':  return <SwapMeetsCard data={yirData}/>;
-      case 'closing':    return <ClosingCard data={yirData} onClose={onBack}/>;
+      case 'closing':    return <ClosingCard data={yirData} onClose={onBack}
+                           onShowSummary={() => navigate(`/year-in-review/summary?year=${year}`)}
+                           onShowShare={() => setShowShare(true)}/>;
       case 'quiet':      return <QuietYearCard data={yirData} onClose={onBack}/>;
       default:           return null;
     }
@@ -908,7 +1262,23 @@ export default function YearInReview({ onBack }) {
             </div>
           )}
 
-          {errorMsg && errorMsg!=='not-available' && (
+          {errorMsg==='no-snapshot' && (
+            <div style={{ position:'absolute', inset:0, background:BG,
+              display:'flex', flexDirection:'column', alignItems:'center',
+              justifyContent:'center', padding:'0 32px', gap:20 }}>
+              <p style={{ ...txt(16), textAlign:'center' }}>
+                No Year in Review saved for {year}.
+              </p>
+              <button onClick={onBack}
+                style={{ fontFamily:D, fontSize:11, letterSpacing:'.1em',
+                  padding:'12px 28px', borderRadius:10, background:C.cyan,
+                  color:C.bg, border:'none', cursor:'pointer' }}>
+                BACK
+              </button>
+            </div>
+          )}
+
+          {errorMsg && errorMsg!=='not-available' && errorMsg!=='no-snapshot' && (
             <div style={{ position:'absolute', inset:0, background:BG,
               display:'flex', flexDirection:'column', alignItems:'center',
               justifyContent:'center', padding:'0 32px', gap:20 }}>
@@ -936,6 +1306,11 @@ export default function YearInReview({ onBack }) {
             </div>
           )}
         </div>
+
+        {/* Share image overlay */}
+        {showShare && yirData && (
+          <YirSharePreview data={yirData} onClose={() => setShowShare(false)}/>
+        )}
 
         {/* Tap zones with faint chevrons */}
         {!loading && !errorMsg && total>1 && (
